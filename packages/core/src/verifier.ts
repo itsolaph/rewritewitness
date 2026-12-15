@@ -10,7 +10,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
   DuckDBInstance,
@@ -235,17 +235,18 @@ async function checkRealDataset(
   schema: readonly SchemaTable[],
 ): Promise<RealDatasetCheck> {
   const resolvedPath = resolve(sqlitePath);
+  const displayPath = basename(resolvedPath);
   if (!existsSync(resolvedPath)) {
     return {
       report: {
-        path: resolvedPath,
+        path: displayPath,
         available: false,
         equivalent: false,
         category: 'EXECUTION_ERROR',
         origRowCount: 0,
         rewriteRowCount: 0,
         diff: null,
-        error: `Real dataset not found at ${resolvedPath}.`,
+        error: `Real dataset not found: ${displayPath}.`,
       },
       benchmark: null,
       subset: null,
@@ -337,7 +338,7 @@ async function checkRealDataset(
 
     return {
       report: {
-        path: resolvedPath,
+        path: displayPath,
         available: true,
         equivalent: diff.equivalent,
         category: diff.category,
@@ -353,7 +354,7 @@ async function checkRealDataset(
   } catch (error) {
     return {
       report: {
-        path: resolvedPath,
+        path: displayPath,
         available: false,
         equivalent: false,
         category: 'EXECUTION_ERROR',
@@ -721,7 +722,7 @@ export async function verifySqlEquivalence(
 
     const realDescription = realDataset
       ? realDataset.available
-        ? ` and the real dataset at ${realDataset.path}`
+        ? ` and the real dataset (${realDataset.path})`
         : ` (real dataset unavailable: ${realDataset.error ?? 'unknown error'})`
       : ' (no real dataset supplied)';
 

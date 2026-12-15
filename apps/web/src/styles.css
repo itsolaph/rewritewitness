@@ -336,7 +336,8 @@ button {
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow: auto;
 }
 
@@ -502,7 +503,8 @@ input:focus-visible {
   line-height: 1.65;
   tab-size: 2;
   resize: vertical;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   overflow: auto;
 }
 
@@ -973,7 +975,8 @@ input:focus-visible {
   font-size: 11.5px;
   line-height: 1.6;
   color: var(--ink);
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 2;
 }
 
@@ -1509,6 +1512,10 @@ input:focus-visible {
   .preset-select {
     min-width: 0;
     max-width: none;
+    height: auto;
+    min-height: 38px;
+    padding: 7px 10px;
+    line-height: 1.35;
   }
 
   .case-controls {

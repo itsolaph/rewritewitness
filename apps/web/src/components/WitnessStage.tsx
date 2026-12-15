@@ -10,6 +10,7 @@ import {
   formatSpeedup,
   humanizeCategory,
   humanizeStrategy,
+  rowCount,
 } from '../format';
 
 export interface WitnessStageProps {
@@ -351,7 +352,7 @@ export default function WitnessStage({
                   <h3>Output divergence proof</h3>
                   <span className="proof-panel-meta">
                     {diff !== null
-                      ? `original ${formatNumber(diff.origRowCount)} rows, rewrite ${formatNumber(diff.rewriteRowCount)} rows`
+                      ? `original ${rowCount(diff.origRowCount)}, rewrite ${rowCount(diff.rewriteRowCount)}`
                       : 'output rows'}
                   </span>
                 </div>
@@ -389,17 +390,17 @@ export default function WitnessStage({
                       >
                         {replay.equivalent
                           ? 'A fresh DuckDB instance found the outputs equivalent on this witness.'
-                          : `A fresh DuckDB instance reproduced the divergence: original ${formatNumber(
+                          : `A fresh DuckDB instance reproduced the divergence: original ${rowCount(
                               replay.original.rows.length,
-                            )} rows, rewrite ${formatNumber(
+                            )}, rewrite ${rowCount(
                               replay.rewrite.rows.length,
-                            )} rows, category ${humanizeCategory(replay.category)}.`}
+                            )}, category ${humanizeCategory(replay.category)}.`}
                       </div>
                       <div className="output-pair">
                         <div className="output-block">
                           <div className="output-head">
                             <span>Original output</span>
-                            <span>{formatNumber(replay.original.rows.length)} rows</span>
+                            <span>{rowCount(replay.original.rows.length)}</span>
                           </div>
                           {replay.original.error !== null ? (
                             <p className="panel-error">{replay.original.error}</p>
@@ -413,7 +414,7 @@ export default function WitnessStage({
                         <div className="output-block">
                           <div className="output-head">
                             <span>Rewrite output</span>
-                            <span>{formatNumber(replay.rewrite.rows.length)} rows</span>
+                            <span>{rowCount(replay.rewrite.rows.length)}</span>
                           </div>
                           {replay.rewrite.error !== null ? (
                             <p className="panel-error">{replay.rewrite.error}</p>
@@ -432,14 +433,14 @@ export default function WitnessStage({
                         <div className="output-block">
                           <div className="output-head">
                             <span>Only in original output</span>
-                            <span>{formatNumber(diff.onlyInOriginal.length)} rows</span>
+                            <span>{rowCount(diff.onlyInOriginal.length)}</span>
                           </div>
                           <DataTable rows={diff.onlyInOriginal} />
                         </div>
                         <div className="output-block">
                           <div className="output-head">
                             <span>Only in rewrite output</span>
-                            <span>{formatNumber(diff.onlyInRewrite.length)} rows</span>
+                            <span>{rowCount(diff.onlyInRewrite.length)}</span>
                           </div>
                           <DataTable rows={diff.onlyInRewrite} />
                         </div>

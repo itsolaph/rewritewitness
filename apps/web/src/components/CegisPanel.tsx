@@ -13,6 +13,7 @@ import {
   formatMsPrecise,
   formatNumber,
   formatSpeedup,
+  formatSqlForDisplay,
   formatTokensPerSecond,
   formatUsd,
   humanizeCategory,
@@ -478,7 +479,7 @@ export default function CegisPanel({ activity, onApplyRepair }: CegisPanelProps)
                       Apply repaired SQL to editor
                     </button>
                   </div>
-                  <pre className="code-block">{repairResult.repairedSql}</pre>
+                  <pre className="code-block">{formatSqlForDisplay(repairResult.repairedSql)}</pre>
                   {repairResult.finalReport !== null && (
                     <p className="repaired-proof">
                       Final proof: {formatNumber(repairResult.finalReport.universesRun)}{' '}
@@ -512,7 +513,7 @@ export default function CegisPanel({ activity, onApplyRepair }: CegisPanelProps)
                     </span>
                   )}
                 </div>
-                <pre className="code-block">{optimizeResult.best.finalSql}</pre>
+                <pre className="code-block">{formatSqlForDisplay(optimizeResult.best.finalSql ?? '')}</pre>
                 <p className="repaired-proof">
                   {formatNumber(optimizeResult.best.finalReport.universesRun)} /{' '}
                   {formatNumber(optimizeResult.best.finalReport.universesRequested)}{' '}

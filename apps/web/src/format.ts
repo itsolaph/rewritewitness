@@ -26,6 +26,47 @@ export function divergenceCount(value: number): string {
   return `${formatNumber(value)} ${value === 1 ? 'divergence' : 'divergences'}`;
 }
 
+export function rowCount(value: number): string {
+  return `${formatNumber(value)} ${value === 1 ? 'row' : 'rows'}`;
+}
+
+/**
+ * Formats single-line SQL returned by models into readable multi-line SQL
+ * while leaving already formatted multi-line SQL untouched.
+ */
+export function formatSqlForDisplay(sql: string): string {
+  const trimmed = sql.trim();
+  if (trimmed.length === 0 || trimmed.includes('\n') || trimmed.length <= 72) {
+    return trimmed;
+  }
+  // Break cleanly outside single-quoted literals before major SQL clauses.
+  const parts: string[] = [];
+  let inQuote = false;
+  let current = '';
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i]!;
+    if (ch === "'") {
+      inQuote = !inQuote;
+      current += ch;
+      continue;
+    }
+    if (!inQuote && /\s/.test(ch)) {
+      const rest = trimmed.slice(i + 1);
+      const clauseMatch = rest.match(
+        /^(SELECT|FROM|LEFT\s+(?:OUTER\s+)?JOIN|RIGHT\s+(?:OUTER\s+)?JOIN|FULL\s+(?:OUTER\s+)?JOIN|INNER\s+JOIN|CROSS\s+JOIN|JOIN|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|UNION\s+ALL|UNION|LIMIT)\b/i,
+      );
+      if (clauseMatch && current.trim().length > 0 && !current.trimEnd().endsWith('(')) {
+        parts.push(current.trimEnd());
+        current = '';
+        continue;
+      }
+    }
+    current += ch;
+  }
+  if (current.trim().length > 0) parts.push(current.trim());
+  return parts.join('\n');
+}
+
 export function formatTokensPerSecond(value: number): string {
   return `${value.toFixed(1)} tok/s`;
 }

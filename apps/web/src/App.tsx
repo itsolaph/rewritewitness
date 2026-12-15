@@ -21,7 +21,13 @@ import CaseBar, { CUSTOM_CASE_ID } from './components/CaseBar';
 import SqlWorkbench from './components/SqlWorkbench';
 import WitnessStage from './components/WitnessStage';
 import CegisPanel from './components/CegisPanel';
-import { divergenceCount, errorMessage, formatNumber, formatSpeedup } from './format';
+import {
+  divergenceCount,
+  errorMessage,
+  formatNumber,
+  formatSpeedup,
+  formatSqlForDisplay,
+} from './format';
 
 const DEFAULT_VERIFY_PRESET = 'chinook-not-in-null';
 const OPTIMIZE_PRESET = 'chinook-optimize-slow';
@@ -406,7 +412,7 @@ export default function App() {
           const result = event.optimizeResult;
           if (result === undefined) return;
           if (result.best !== null && result.best.finalSql !== null) {
-            setRewriteSql(result.best.finalSql);
+            setRewriteSql(formatSqlForDisplay(result.best.finalSql));
             if (result.best.finalReport !== null) {
               setReport(result.best.finalReport);
               setReportError(null);
@@ -455,11 +461,12 @@ export default function App() {
   const handleApplyRepair = (): void => {
     const repairedSql = cegis?.repairResult?.repairedSql ?? null;
     if (repairedSql === null) return;
-    setRewriteSql(repairedSql);
+    const formatted = formatSqlForDisplay(repairedSql);
+    setRewriteSql(formatted);
     void verifyWith({
       schemaDDL,
       originalSql,
-      rewriteSql: repairedSql,
+      rewriteSql: formatted,
       useRealChinook: realFlag,
     });
   };
@@ -480,7 +487,8 @@ export default function App() {
       ? cegis.repairResult.repairedSql
       : null;
   const applyAvailable =
-    repairedSql !== null && rewriteSql.trim() !== repairedSql.trim();
+    repairedSql !== null &&
+    rewriteSql.replace(/\s+/g, ' ').trim() !== repairedSql.replace(/\s+/g, ' ').trim();
 
   const optimizeSummary =
     mode === 'optimize' && report?.verdict === 'EQUIVALENT_BOUNDED'
