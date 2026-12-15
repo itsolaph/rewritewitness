@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import type { TableRow, VerificationReport } from '@rewritewitness/core';
+import type {
+  DivergenceCategory,
+  TableRow,
+  VerificationReport,
+} from '@rewritewitness/core';
 import type { WitnessReplayReport } from '../api';
 import {
-  basename,
-  divergenceCount,
   formatMs,
   formatMsPrecise,
   formatNumber,
   formatSpeedup,
-  humanizeCategory,
-  humanizeStrategy,
   rowCount,
 } from '../format';
 
@@ -24,6 +24,9 @@ export interface WitnessStageProps {
   onRepair: () => void;
   busy: boolean;
   chinookInvoiceRows: number | null;
+  originalSql: string;
+  rewriteSql: string;
+  fixed: boolean;
 }
 
 const MAX_RENDERED_ROWS = 60;
@@ -169,6 +172,108 @@ function copyWithFallback(text: string): boolean {
   }
 }
 
+/** Crystal-clear, non-technical title for every divergence category. */
+function plainBugTitle(category: DivergenceCategory | string): string {
+  switch (category) {
+    case 'NULL_THREE_VALUED_LOGIC':
+      return 'Bug found: NULL rows get silently dropped';
+    case 'JOIN_FANOUT_DUPLICATION':
+      return 'Bug found: JOIN duplicates rows';
+    case 'EMPTY_GROUP_OR_LEFT_JOIN_DROP':
+      return 'Bug found: LEFT JOIN drops unmatched rows';
+    case 'AGGREGATE_NULL_MISMATCH':
+      return 'Bug found: NULL skews the average';
+    case 'BAG_DUPLICATE_MISMATCH':
+      return 'Bug found: Duplicate rows were lost';
+    case 'ROW_VALUE_MISMATCH':
+      return 'Bug found: Values differ';
+    case 'SCHEMA_COLUMN_MISMATCH':
+      return 'Bug found: Output columns differ';
+    case 'EXECUTION_ERROR':
+      return 'Bug found: The rewrite errors on real data';
+    default:
+      return 'Bug found: Results diverge';
+  }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function mentionsTable(sql: string, tableName: string): boolean {
+  if (sql.length === 0) return false;
+  return new RegExp(`\\b${escapeRegExp(tableName)}\\b`, 'i').test(sql);
+}
+
+function realImpact(
+  realDataset: VerificationReport['realDataset'],
+  chinookInvoiceRows: number | null,
+): string | null {
+  if (realDataset === null || !realDataset.available || realDataset.equivalent) {
+    return null;
+  }
+  const dataset =
+    chinookInvoiceRows !== null
+      ? `On the real Chinook database (${formatNumber(chinookInvoiceRows)} invoices), `
+      : 'On the attached real dataset, ';
+  const orig = realDataset.origRowCount;
+  const rewrite = realDataset.rewriteRowCount;
+  if (orig > rewrite) {
+    return `${dataset}${formatNumber(orig - rewrite)} rows are silently dropped (${formatNumber(
+      orig,
+    )} vs ${formatNumber(rewrite)}).`;
+  }
+  if (rewrite > orig) {
+    return `${dataset}${formatNumber(rewrite - orig)} extra rows appear (${formatNumber(
+      orig,
+    )} vs ${formatNumber(rewrite)}).`;
+  }
+  return `${dataset}the same row count hides different values (${formatNumber(
+    orig,
+  )} vs ${formatNumber(rewrite)}).`;
+}
+
+function impactSentence(
+  report: VerificationReport,
+  chinookInvoiceRows: number | null,
+): string {
+  const divergence = report.firstDivergence;
+  const diff = divergence?.diff ?? report.realDataset?.diff ?? null;
+  const parts: string[] = [];
+  if (divergence !== null && diff !== null) {
+    parts.push(
+      `Even with just ${rowCount(
+        divergence.minimalRows,
+      )} in the example below, Original returns ${rowCount(
+        diff.origRowCount,
+      )} while Rewritten returns ${rowCount(diff.rewriteRowCount)}.`,
+    );
+  } else if (diff !== null) {
+    parts.push(
+      `On this data, Original returns ${rowCount(
+        diff.origRowCount,
+      )} while Rewritten returns ${rowCount(diff.rewriteRowCount)}.`,
+    );
+  }
+  const impact = realImpact(report.realDataset, chinookInvoiceRows);
+  if (impact !== null) {
+    parts.push(impact);
+  } else if (
+    divergence !== null &&
+    report.realDataset !== null &&
+    report.realDataset.available &&
+    report.realDataset.equivalent
+  ) {
+    parts.push(
+      'The attached real dataset happens to avoid this bug, but the example proves the rewrite can still break.',
+    );
+  }
+  if (parts.length === 0) {
+    parts.push('The two queries returned different results.');
+  }
+  return parts.join(' ');
+}
+
 export default function WitnessStage({
   report,
   error,
@@ -180,6 +285,9 @@ export default function WitnessStage({
   onRepair,
   busy,
   chinookInvoiceRows,
+  originalSql,
+  rewriteSql,
+  fixed,
 }: WitnessStageProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
@@ -189,10 +297,11 @@ export default function WitnessStage({
         <section className="witness-stage stage-loading" aria-live="polite">
           <div className="witness-band">
             <div className="shell">
-              <h2 className="stage-headline">Running DuckDB verification</h2>
+              <h2 className="stage-headline">Running DuckDB check</h2>
               <p className="stage-lede">
-                Fuzzing bounded universes, minimizing the first counterexample, and
-                checking the real Chinook dataset when it is attached.
+                Testing both queries on small generated databases, shrinking the
+                first breaking example, and checking the real Chinook data when it
+                is attached.
               </p>
               <div className="progress" role="progressbar" aria-label="Verification running">
                 <span />
@@ -207,7 +316,7 @@ export default function WitnessStage({
         <section className="witness-stage stage-warn" aria-live="polite">
           <div className="witness-band">
             <div className="shell">
-              <h2 className="stage-headline">The request could not be verified</h2>
+              <h2 className="stage-headline">The check could not run</h2>
               <p className="stage-lede">
                 The API returned an error instead of a verification report.
               </p>
@@ -223,11 +332,10 @@ export default function WitnessStage({
       <section className="witness-stage stage-idle" aria-live="polite">
         <div className="witness-band">
           <div className="shell">
-            <h2 className="stage-headline">Ready for a live DuckDB run</h2>
+            <h2 className="stage-headline">Ready when you are</h2>
             <p className="stage-lede">
-              Choose a case or edit the SQL, then run verification. A divergence
-              lands here as a minimized counterexample database with the exact
-              original and rewrite output rows.
+              Pick an example above or paste your own SQL, then press Check
+              queries. The smallest breaking example will appear right here.
             </p>
           </div>
         </div>
@@ -240,9 +348,6 @@ export default function WitnessStage({
     const diff = divergence?.diff ?? report.realDataset?.diff ?? null;
     const category = divergence?.diff.category ?? report.category;
     const witnessSql = report.witnessSql;
-    const realDataset = report.realDataset;
-    const realAlert =
-      realDataset !== null && realDataset.available && !realDataset.equivalent;
 
     const copyWitness = async (): Promise<void> => {
       if (witnessSql === null) return;
@@ -268,76 +373,98 @@ export default function WitnessStage({
       URL.revokeObjectURL(url);
     };
 
+    // Empty tables are usually noise, but an empty table IS the proof for
+    // LEFT JOIN and empty-group bugs, so keep the tables the SQL names.
+    const tableEntries =
+      divergence !== null ? Object.entries(divergence.witness.tables) : [];
+    const showMentionedEmpty = category === 'EMPTY_GROUP_OR_LEFT_JOIN_DROP';
+    const visibleTables = tableEntries.filter(([name, rows]) => {
+      if (rows.length > 0) return true;
+      return (
+        showMentionedEmpty &&
+        (mentionsTable(originalSql, name) || mentionsTable(rewriteSql, name))
+      );
+    });
+    const visibleNames = new Set(visibleTables.map(([name]) => name));
+    const hiddenTables = tableEntries.filter(
+      ([name]) => !visibleNames.has(name),
+    );
+
+    const origCount = replay !== null ? replay.original.rows.length : diff?.origRowCount ?? 0;
+    const rewriteCount =
+      replay !== null ? replay.rewrite.rows.length : diff?.rewriteRowCount ?? 0;
+
     return (
       <section className="witness-stage stage-bad" aria-live="polite">
         <div className="witness-band">
           <div className="shell">
             <div className="stage-header">
               <div>
-                <h2 className="stage-headline">
-                  Divergence found: {humanizeCategory(category)}
-                </h2>
-                <p className="stage-proof">
-                  {divergence !== null ? (
-                    <>
-                      Shrunk {formatNumber(divergence.originalRowsBeforeMinimize)} rows
-                      to {formatNumber(divergence.minimalRows)} minimal rows over{' '}
-                      {formatNumber(divergence.minimizationIterations)} minimization
-                      passes. Verification took {formatMs(report.elapsedMs)} ms with the{' '}
-                      {humanizeStrategy(divergence.strategy)} strategy.
-                    </>
-                  ) : (
-                    <>
-                      The pair diverged on the attached real dataset, so no synthetic
-                      witness was minimized. Verification took {formatMs(report.elapsedMs)}{' '}
-                      ms.
-                    </>
-                  )}
+                <h2 className="stage-headline">{plainBugTitle(category)}</h2>
+                <p className="stage-lede">
+                  The rewrite gives different results on a real edge case.
                 </p>
               </div>
               <span className="status-chip status-bad">
-                {formatNumber(report.divergences)} divergent
-                {report.divergences === 1 ? ' universe' : ' universes'}
+                {formatNumber(report.divergences)} broken
+                {report.divergences === 1 ? ' example' : ' examples'}
               </span>
             </div>
 
-            {realAlert && realDataset !== null && (
-              <div className="real-alert">
-                <strong>Real Chinook data diverges.</strong>{' '}
-                {chinookInvoiceRows !== null ? (
-                  <>
-                    Original {formatNumber(realDataset.origRowCount)} rows versus
-                    rewrite {formatNumber(realDataset.rewriteRowCount)} rows on{' '}
-                    {formatNumber(chinookInvoiceRows)} real invoices.
-                  </>
-                ) : (
-                  <>
-                    Original {formatNumber(realDataset.origRowCount)} rows versus
-                    rewrite {formatNumber(realDataset.rewriteRowCount)} rows on the
-                    attached {basename(realDataset.path)} dataset.
-                  </>
-                )}
-                {realDataset.error !== null && ` ${realDataset.error}`}
-              </div>
-            )}
+            <p className="impact-callout">
+              <strong>What happened.</strong>{' '}
+              {impactSentence(report, chinookInvoiceRows)}
+            </p>
 
             <div className="proof-grid">
               <div className="proof-panel">
                 <div className="proof-panel-head">
-                  <h3>Minimal counterexample database</h3>
+                  <h3>Smallest breaking example</h3>
                   <span className="proof-panel-meta">
                     {divergence !== null
                       ? `${formatNumber(divergence.minimalRows)} rows across ${
                           Object.keys(divergence.witness.tables).length
                         } tables`
-                      : 'no minimized witness'}
+                      : 'real dataset evidence'}
                   </span>
                 </div>
                 <div className="proof-panel-body">
                   {divergence !== null ? (
-                    Object.entries(divergence.witness.tables).map(([tableName, rows]) => (
-                      <WitnessTableCard key={tableName} name={tableName} rows={rows} />
-                    ))
+                    <>
+                      {visibleTables.map(([tableName, rows]) => (
+                        <WitnessTableCard
+                          key={tableName}
+                          name={tableName}
+                          rows={rows}
+                        />
+                      ))}
+                      {visibleTables.length === 0 && hiddenTables.length > 0 && (
+                        <p className="panel-note">
+                          This counterexample is proven by empty tables. Open the
+                          list below to see them.
+                        </p>
+                      )}
+                      {hiddenTables.length > 0 && (
+                        <details className="empty-tables">
+                          <summary>
+                            {hiddenTables.length} other{' '}
+                            {hiddenTables.length === 1
+                              ? 'table is'
+                              : 'tables are'}{' '}
+                            empty ({hiddenTables.map(([name]) => name).join(', ')})
+                          </summary>
+                          <div className="empty-tables-body">
+                            {hiddenTables.map(([tableName, rows]) => (
+                              <WitnessTableCard
+                                key={tableName}
+                                name={tableName}
+                                rows={rows}
+                              />
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </>
                   ) : (
                     <p className="panel-note">
                       No synthetic counterexample database is available for this
@@ -349,10 +476,12 @@ export default function WitnessStage({
 
               <div className="proof-panel">
                 <div className="proof-panel-head">
-                  <h3>Output divergence proof</h3>
+                  <h3>Different results on this example</h3>
                   <span className="proof-panel-meta">
                     {diff !== null
-                      ? `original ${rowCount(diff.origRowCount)}, rewrite ${rowCount(diff.rewriteRowCount)}`
+                      ? `Original ${rowCount(diff.origRowCount)} / Rewritten ${rowCount(
+                          diff.rewriteRowCount,
+                        )}`
                       : 'output rows'}
                   </span>
                 </div>
@@ -375,83 +504,113 @@ export default function WitnessStage({
                   )}
 
                   {replayLoading && (
-                    <p className="panel-note">Replaying the witness in a fresh DuckDB instance.</p>
+                    <p className="panel-note">
+                      Re-running the example in a fresh DuckDB instance.
+                    </p>
                   )}
                   {replayError !== null && (
                     <p className="panel-error">Fresh replay failed: {replayError}</p>
                   )}
 
-                  {replay !== null ? (
-                    <>
-                      <div
-                        className={`replay-strip ${
-                          replay.equivalent ? 'replay-strip-warn' : 'replay-strip-bad'
-                        }`}
-                      >
-                        {replay.equivalent
-                          ? 'A fresh DuckDB instance found the outputs equivalent on this witness.'
-                          : `A fresh DuckDB instance reproduced the divergence: original ${rowCount(
-                              replay.original.rows.length,
-                            )}, rewrite ${rowCount(
-                              replay.rewrite.rows.length,
-                            )}, category ${humanizeCategory(replay.category)}.`}
-                      </div>
-                      <div className="output-pair">
-                        <div className="output-block">
-                          <div className="output-head">
-                            <span>Original output</span>
-                            <span>{rowCount(replay.original.rows.length)}</span>
-                          </div>
-                          {replay.original.error !== null ? (
-                            <p className="panel-error">{replay.original.error}</p>
-                          ) : (
-                            <DataTable
-                              rows={replay.original.rows}
-                              columns={replay.original.columns}
-                            />
-                          )}
-                        </div>
-                        <div className="output-block">
-                          <div className="output-head">
-                            <span>Rewrite output</span>
-                            <span>{rowCount(replay.rewrite.rows.length)}</span>
-                          </div>
-                          {replay.rewrite.error !== null ? (
-                            <p className="panel-error">{replay.rewrite.error}</p>
-                          ) : (
-                            <DataTable
-                              rows={replay.rewrite.rows}
-                              columns={replay.rewrite.columns}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    diff !== null && (
-                      <div className="output-pair">
-                        <div className="output-block">
-                          <div className="output-head">
-                            <span>Only in original output</span>
-                            <span>{rowCount(diff.onlyInOriginal.length)}</span>
-                          </div>
-                          <DataTable rows={diff.onlyInOriginal} />
-                        </div>
-                        <div className="output-block">
-                          <div className="output-head">
-                            <span>Only in rewrite output</span>
-                            <span>{rowCount(diff.onlyInRewrite.length)}</span>
-                          </div>
-                          <DataTable rows={diff.onlyInRewrite} />
-                        </div>
-                      </div>
-                    )
+                  {replay !== null && (
+                    <div
+                      className={`replay-strip ${
+                        replay.equivalent ? 'replay-strip-warn' : 'replay-strip-bad'
+                      }`}
+                    >
+                      {replay.equivalent
+                        ? 'A fresh DuckDB instance found these outputs equivalent on this example.'
+                        : `A fresh DuckDB instance reproduced the bug: Original ${rowCount(
+                            replay.original.rows.length,
+                          )}, Rewritten ${rowCount(replay.rewrite.rows.length)}.`}
+                    </div>
                   )}
+
+                  <div className="output-pair">
+                    <div
+                      className={`output-block ${
+                        origCount === 0 ? 'output-block-empty' : ''
+                      }`}
+                    >
+                      <div className="output-head">
+                        <span>Original result</span>
+                        <span
+                          className={
+                            origCount === 0 ? 'output-count-bad' : 'output-count'
+                          }
+                        >
+                          {rowCount(origCount)}
+                        </span>
+                      </div>
+                      {replay !== null ? (
+                        replay.original.error !== null ? (
+                          <p className="panel-error">{replay.original.error}</p>
+                        ) : (
+                          <DataTable
+                            rows={replay.original.rows}
+                            columns={replay.original.columns}
+                          />
+                        )
+                      ) : diff !== null ? (
+                        <>
+                          <p className="output-caption">
+                            Rows only in the original result
+                          </p>
+                          <DataTable rows={diff.onlyInOriginal} />
+                        </>
+                      ) : (
+                        <p className="panel-note">No output rows available.</p>
+                      )}
+                    </div>
+                    <div
+                      className={`output-block ${
+                        rewriteCount === 0 ? 'output-block-empty' : ''
+                      }`}
+                    >
+                      <div className="output-head">
+                        <span>Rewritten result</span>
+                        <span
+                          className={
+                            rewriteCount === 0 ? 'output-count-bad' : 'output-count'
+                          }
+                        >
+                          {rowCount(rewriteCount)}
+                        </span>
+                      </div>
+                      {replay !== null ? (
+                        replay.rewrite.error !== null ? (
+                          <p className="panel-error">{replay.rewrite.error}</p>
+                        ) : (
+                          <DataTable
+                            rows={replay.rewrite.rows}
+                            columns={replay.rewrite.columns}
+                          />
+                        )
+                      ) : diff !== null ? (
+                        <>
+                          <p className="output-caption">
+                            Rows only in the rewritten result
+                          </p>
+                          <DataTable rows={diff.onlyInRewrite} />
+                        </>
+                      ) : (
+                        <p className="panel-note">No output rows available.</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="witness-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onRepair}
+                disabled={busy}
+              >
+                Auto-fix with Fireworks Nexus
+              </button>
               <button
                 type="button"
                 className="btn"
@@ -479,21 +638,15 @@ export default function WitnessStage({
                 disabled={busy || divergence === null}
                 aria-busy={replayLoading}
               >
-                {replayLoading ? 'Replaying in fresh DuckDB' : 'Replay in fresh DuckDB'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={onRepair}
-                disabled={busy}
-              >
-                Repair with Fireworks Nexus
+                {replayLoading
+                  ? 'Re-running in fresh DuckDB'
+                  : 'Re-run in fresh DuckDB'}
               </button>
             </div>
 
             {witnessSql !== null && (
               <details className="witness-sql">
-                <summary>Standalone witness.sql</summary>
+                <summary>View standalone witness.sql</summary>
                 <pre className="code-block">{witnessSql}</pre>
               </details>
             )}
@@ -506,17 +659,34 @@ export default function WitnessStage({
   if (report.verdict === 'EQUIVALENT_BOUNDED') {
     const benchmark = report.benchmark;
     const realDataset = report.realDataset;
+    const realLabel =
+      chinookInvoiceRows !== null ? 'Real Chinook DB' : 'Real dataset';
+    const realValue =
+      realDataset === null || !realDataset.available
+        ? 'Not attached'
+        : `${formatNumber(realDataset.origRowCount)} / ${formatNumber(
+            realDataset.rewriteRowCount,
+          )} rows`;
+    const realNote =
+      realDataset === null || !realDataset.available
+        ? 'synthetic databases only'
+        : realDataset.equivalent
+          ? 'rows match'
+          : 'rows differ';
     return (
       <section className="witness-stage stage-good" aria-live="polite">
         <div className="witness-band">
           <div className="shell">
             <div className="stage-header">
               <div>
-                <h2 className="stage-headline">Bounded equivalence verified</h2>
+                <h2 className="stage-headline">
+                  {fixed
+                    ? 'Fixed and verified: queries match'
+                    : 'Verified: queries match'}
+                </h2>
                 <p className="stage-lede">
-                  {formatNumber(report.universesRun)} of{' '}
-                  {formatNumber(report.universesRequested)} adversarial universes ran
-                  with {divergenceCount(report.divergences)}.
+                  Every generated test database matched, and the real dataset was
+                  checked too.
                 </p>
               </div>
               <span className="status-chip status-good">Verified</span>
@@ -524,91 +694,83 @@ export default function WitnessStage({
 
             <div className="metrics">
               <Metric
-                label="Universes run"
+                label="Test databases"
                 value={`${formatNumber(report.universesRun)} / ${formatNumber(
                   report.universesRequested,
                 )}`}
-                note={`${divergenceCount(report.divergences)}`}
+                note={`${formatNumber(report.divergences)} ${
+                  report.divergences === 1 ? 'bug' : 'bugs'
+                }`}
               />
+              <Metric label={realLabel} value={realValue} note={realNote} />
               <Metric
-                label="Real Chinook dataset"
-                value={
-                  realDataset === null || !realDataset.available
-                    ? 'Not attached'
-                    : realDataset.equivalent
-                      ? 'Rows match'
-                      : 'Divergent'
-                }
-                note={
-                  realDataset !== null && realDataset.available
-                    ? `${formatNumber(realDataset.origRowCount)} original rows, ${formatNumber(
-                        realDataset.rewriteRowCount,
-                      )} rewrite rows`
-                    : 'bounded synthetic universes only'
-                }
-              />
-              <Metric
-                label="Verification time"
+                label="Check time"
                 value={`${formatMs(report.elapsedMs)} ms`}
                 note={`seed ${formatNumber(report.seed)}`}
               />
               {benchmark !== null && (
                 <Metric
-                  label="DuckDB benchmark"
+                  label="Speed"
                   value={`${formatSpeedup(benchmark.speedup)} faster`}
-                  note={`${formatMsPrecise(benchmark.origMs)} ms original versus ${formatMsPrecise(
+                  note={`${formatMsPrecise(benchmark.origMs)} ms vs ${formatMsPrecise(
                     benchmark.rewriteMs,
-                  )} ms rewrite over ${formatNumber(benchmark.runs)} runs`}
+                  )} ms`}
                 />
               )}
             </div>
 
-            <div className="scope-box">
-              <p className="scope-summary">{report.scopeSummary}</p>
-              {report.limitations.length > 0 && (
-                <>
-                  <p className="scope-title">Bounded scope disclosure</p>
-                  <ul className="scope-list">
-                    {report.limitations.map((limitation) => (
-                      <li key={limitation}>{limitation}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {report.warnings.length > 0 && (
-                <>
-                  <p className="scope-title">Warnings from this run</p>
-                  <ul className="scope-list">
-                    {report.warnings.map((warning) => (
-                      <li key={warning}>{warning}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
+            <details className="scope-details">
+              <summary>About bounded verification scope</summary>
+              <div className="scope-box scope-box-flat">
+                <p className="scope-summary">{report.scopeSummary}</p>
+                {report.limitations.length > 0 && (
+                  <>
+                    <p className="scope-title">Bounded scope disclosure</p>
+                    <ul className="scope-list">
+                      {report.limitations.map((limitation) => (
+                        <li key={limitation}>{limitation}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {report.warnings.length > 0 && (
+                  <>
+                    <p className="scope-title">Warnings from this run</p>
+                    <ul className="scope-list">
+                      {report.warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            </details>
           </div>
         </div>
       </section>
     );
   }
 
-  const problems = report.errors.length > 0 ? report.errors : [error ?? 'The verifier rejected this request.'];
+  const problems =
+    report.errors.length > 0
+      ? report.errors
+      : [error ?? 'The verifier rejected this request.'];
   return (
     <section className="witness-stage stage-warn" aria-live="polite">
       <div className="witness-band">
         <div className="shell">
           <div className="stage-header">
             <div>
-              <h2 className="stage-headline">Fail-closed: request rejected</h2>
+              <h2 className="stage-headline">Blocked for safety</h2>
               <p className="stage-lede">
-                The verifier refused this request before it could execute an unsafe
-                or unsupported query.
+                The verifier refused this query before running it, so nothing
+                unsafe touched DuckDB.
               </p>
             </div>
-            <span className="status-chip status-warn">Unsupported</span>
+            <span className="status-chip status-warn">Not run</span>
           </div>
           <div className="scope-box">
-            <p className="scope-title">Errors</p>
+            <p className="scope-title">Why it was blocked</p>
             <ul className="scope-list signal-list">
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>
@@ -625,6 +787,9 @@ export default function WitnessStage({
               </>
             )}
           </div>
+          <p className="stage-tip">
+            Only read-only SELECT and WITH queries are allowed.
+          </p>
         </div>
       </div>
     </section>

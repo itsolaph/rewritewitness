@@ -8,6 +8,7 @@ export interface SqlWorkbenchProps {
   verifying: boolean;
   repairing: boolean;
   optimizing: boolean;
+  fixed: boolean;
   onVerify: () => void;
   onRepair: () => void;
   onOptimize: () => void;
@@ -26,6 +27,7 @@ export default function SqlWorkbench({
   verifying,
   repairing,
   optimizing,
+  fixed,
   onVerify,
   onRepair,
   onOptimize,
@@ -35,18 +37,19 @@ export default function SqlWorkbench({
 }: SqlWorkbenchProps) {
   const locked = busy !== null;
   const rewritePaneTitle =
+    mode === 'optimize' ? 'Faster verified SQL' : 'Rewritten SQL';
+
+  const rewritePaneSub =
     mode === 'optimize'
-      ? optimizeSummary !== null
-        ? 'Verified optimized SQL'
-        : 'Optimized rewrite'
-      : 'Candidate rewrite SQL';
+      ? 'Generated & checked'
+      : fixed
+        ? 'Fixed & verified'
+        : 'Under test';
 
   const rewritePlaceholder =
     mode === 'optimize'
-      ? optimizing
-        ? 'Fireworks Nexus is proposing faster rewrites. DuckDB will prove each candidate before any SQL lands here.'
-        : 'Run Optimize and prove to generate a faster rewrite. Every candidate is checked by DuckDB for bounded equivalence before it appears here.'
-      : 'Paste the candidate rewrite that should be proven equivalent to the original query.';
+      ? "Click 'Speed up with Fireworks Nexus' below to generate and verify a faster query."
+      : 'Paste the rewritten query to check against the original.';
 
   return (
     <section className="workbench" aria-label="SQL workbench">
@@ -54,8 +57,10 @@ export default function SqlWorkbench({
         <div className="workbench-grid">
           <div className="pane">
             <div className="pane-head">
-              <span>Original SQL</span>
-              <span className="pane-tag">ground truth</span>
+              <span className="pane-title-block">
+                <span className="pane-title">Original SQL</span>
+                <span className="pane-sub">Trusted version</span>
+              </span>
             </div>
             <textarea
               className="sql-editor"
@@ -67,13 +72,13 @@ export default function SqlWorkbench({
           </div>
           <div className="pane">
             <div className="pane-head">
-              <span>{rewritePaneTitle}</span>
-              <span className="pane-tag">
-                {mode === 'optimize'
-                  ? optimizeSummary !== null
-                    ? 'verified'
-                    : 'awaiting proof'
-                  : 'candidate'}
+              <span className="pane-title-block">
+                <span className="pane-title">{rewritePaneTitle}</span>
+                <span
+                  className={`pane-sub ${fixed ? 'pane-sub-good' : ''}`}
+                >
+                  {rewritePaneSub}
+                </span>
               </span>
             </div>
             {optimizeSummary !== null && (
@@ -94,8 +99,8 @@ export default function SqlWorkbench({
         <div className="shell action-bar-inner">
           <p className="action-hint">
             {mode === 'verify'
-              ? 'DuckDB fuzzes bounded universes, minimizes the first counterexample, and checks the real Chinook dataset when attached.'
-              : 'Nexus proposes faster rewrites; DuckDB proves each one equivalent and benchmarks it on the real Chinook dataset.'}
+              ? 'DuckDB tests both queries on many small generated databases, then checks the real Chinook data when it is attached.'
+              : 'Fireworks Nexus proposes faster queries. DuckDB proves each one gives the same results before it lands in the right pane.'}
           </p>
           <div className="action-buttons">
             {mode === 'verify' ? (
@@ -107,7 +112,7 @@ export default function SqlWorkbench({
                   disabled={locked}
                   aria-busy={verifying}
                 >
-                  {verifying ? 'Verifying with DuckDB' : 'Verify with DuckDB'}
+                  {verifying ? 'Checking queries' : 'Check queries'}
                 </button>
                 <button
                   type="button"
@@ -117,8 +122,8 @@ export default function SqlWorkbench({
                   aria-busy={repairing}
                 >
                   {repairing
-                    ? 'Repairing with Fireworks Nexus'
-                    : 'Repair with Fireworks Nexus'}
+                    ? 'Fixing with Fireworks Nexus'
+                    : 'Auto-fix with Fireworks Nexus'}
                 </button>
                 {applyAvailable && (
                   <button
@@ -127,7 +132,7 @@ export default function SqlWorkbench({
                     onClick={onApplyRepair}
                     disabled={locked}
                   >
-                    Apply verified repair
+                    Use fixed SQL
                   </button>
                 )}
               </>
@@ -141,8 +146,8 @@ export default function SqlWorkbench({
                   aria-busy={optimizing}
                 >
                   {optimizing
-                    ? 'Optimizing and proving with Fireworks Nexus'
-                    : 'Optimize and prove with Fireworks Nexus'}
+                    ? 'Speeding up with Fireworks Nexus'
+                    : 'Speed up with Fireworks Nexus'}
                 </button>
                 <button
                   type="button"
@@ -151,7 +156,7 @@ export default function SqlWorkbench({
                   disabled={locked || rewriteSql.trim().length === 0}
                   aria-busy={verifying}
                 >
-                  {verifying ? 'Verifying with DuckDB' : 'Verify with DuckDB'}
+                  {verifying ? 'Re-checking current pair' : 'Re-check current pair'}
                 </button>
               </>
             )}

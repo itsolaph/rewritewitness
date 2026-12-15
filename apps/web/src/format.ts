@@ -75,6 +75,19 @@ export function formatUsd(value: number): string {
   return `$${value.toFixed(6)}`;
 }
 
+/** Compact USD for stat tiles: trims trailing zeros but keeps real precision. */
+export function formatUsdCompact(value: number): string {
+  const fixed = value.toFixed(6);
+  const trimmed = fixed.replace(/0+$/, '').replace(/\.$/, '');
+  return `$${trimmed.length === 0 ? '0' : trimmed}`;
+}
+
+/** Friendly duration: sub-second stays in ms, longer runs read in seconds. */
+export function formatDuration(value: number): string {
+  if (value >= 1000) return `${(value / 1000).toFixed(1)} s`;
+  return `${formatMs(value)} ms`;
+}
+
 export function formatSpeedup(value: number): string {
   return `${value.toFixed(2)}x`;
 }

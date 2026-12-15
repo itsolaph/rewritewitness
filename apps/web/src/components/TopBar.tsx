@@ -42,8 +42,7 @@ export default function TopBar({
     if (healthError !== null) return 'unreachable';
     if (health === null) return 'checking';
     if (!health.nexusConfigured) return 'key missing';
-    const model = health.model === 'auto' ? 'Auto' : health.model;
-    return `${model} open-weight`;
+    return health.model === 'auto' ? 'Auto' : health.model;
   })();
 
   const chinookValue = (() => {
@@ -68,7 +67,7 @@ export default function TopBar({
             aria-selected={mode === 'verify'}
             onClick={() => onModeChange('verify')}
           >
-            Verify and repair
+            Check &amp; fix rewrite
           </button>
           <button
             type="button"
@@ -77,7 +76,7 @@ export default function TopBar({
             aria-selected={mode === 'optimize'}
             onClick={() => onModeChange('optimize')}
           >
-            Optimize and prove
+            Speed up slow SQL
           </button>
         </div>
         <div className="readiness">

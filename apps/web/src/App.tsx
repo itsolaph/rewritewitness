@@ -17,7 +17,11 @@ import {
 import type { CegisActivity } from './cegisLive';
 import { reduceCegisEvent, startActivity } from './cegisLive';
 import TopBar from './components/TopBar';
-import CaseBar, { CUSTOM_CASE_ID } from './components/CaseBar';
+import CaseBar, {
+  CUSTOM_CASE_ID,
+  type CustomStarter,
+  type FlowStep,
+} from './components/CaseBar';
 import SqlWorkbench from './components/SqlWorkbench';
 import WitnessStage from './components/WitnessStage';
 import CegisPanel from './components/CegisPanel';
@@ -31,6 +35,8 @@ import {
 
 const DEFAULT_VERIFY_PRESET = 'chinook-not-in-null';
 const OPTIMIZE_PRESET = 'chinook-optimize-slow';
+const OPTIMIZE_CASE_SUMMARY =
+  'A slow customer revenue query. Fireworks Nexus will try to make it faster, and DuckDB will prove the results stay the same.';
 
 const CUSTOM_SCHEMA = `CREATE TABLE users (
   id INTEGER PRIMARY KEY,
@@ -52,6 +58,31 @@ const CUSTOM_REWRITE_SQL = `SELECT u.id, COUNT(*) AS login_count
 FROM users u
 LEFT JOIN logins l ON l.user_id = u.id
 GROUP BY u.id`;
+
+const STARTER_NULL_ORIGINAL = `SELECT u.id, u.email
+FROM users u
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM logins l
+  WHERE l.user_id = u.id
+)`;
+
+const STARTER_NULL_REWRITE = `SELECT u.id, u.email
+FROM users u
+WHERE u.id NOT IN (
+  SELECT user_id
+  FROM logins
+)`;
+
+const STARTER_CLEAN_REWRITE = `SELECT u.id, u.email
+FROM users u
+LEFT JOIN logins l ON l.user_id = u.id
+WHERE l.user_id IS NULL`;
+
+const STARTER_GUARD_ORIGINAL = `SELECT id, email
+FROM users`;
+
+const STARTER_GUARD_REWRITE = 'DROP TABLE users;';
 
 type Mode = 'verify' | 'optimize';
 type BusyKind = 'verify' | 'repair' | 'optimize' | 'replay' | null;
@@ -198,6 +229,33 @@ export default function App() {
     setRewriteSql(CUSTOM_REWRITE_SQL);
     setUseRealChinook(false);
   }, [clearResults]);
+
+  const applyCustomStarter = useCallback(
+    (starter: CustomStarter) => {
+      let nextOriginal = STARTER_NULL_ORIGINAL;
+      let nextRewrite = STARTER_NULL_REWRITE;
+      if (starter === 'clean') {
+        nextRewrite = STARTER_CLEAN_REWRITE;
+      } else if (starter === 'safety') {
+        nextOriginal = STARTER_GUARD_ORIGINAL;
+        nextRewrite = STARTER_GUARD_REWRITE;
+      }
+      clearResults();
+      setSelectedId(CUSTOM_CASE_ID);
+      setMode('verify');
+      setSchemaDDL(CUSTOM_SCHEMA);
+      setOriginalSql(nextOriginal);
+      setRewriteSql(nextRewrite);
+      setUseRealChinook(false);
+      void verifyWith({
+        schemaDDL: CUSTOM_SCHEMA,
+        originalSql: nextOriginal,
+        rewriteSql: nextRewrite,
+        useRealChinook: false,
+      });
+    },
+    [clearResults, verifyWith],
+  );
 
   useEffect(() => {
     let active = true;
@@ -490,6 +548,57 @@ export default function App() {
     repairedSql !== null &&
     rewriteSql.replace(/\s+/g, ' ').trim() !== repairedSql.replace(/\s+/g, ' ').trim();
 
+  const fixed =
+    mode === 'verify' &&
+    repairedSql !== null &&
+    !applyAvailable &&
+    report?.verdict === 'EQUIVALENT_BOUNDED';
+
+  const intro =
+    mode === 'optimize'
+      ? 'Start with one slow SQL query, generate faster rewrites with Fireworks Nexus, and verify every edge case in DuckDB.'
+      : 'Check if a rewritten SQL query silently breaks your results, see the smallest example that proves it, and fix it in one click.';
+
+  const flow = (() => {
+    const verified = report?.verdict === 'EQUIVALENT_BOUNDED';
+    const step2Label =
+      mode === 'optimize'
+        ? '2. Generate faster SQL'
+        : report !== null && report.verdict !== 'DIVERGENT'
+          ? '2. Run DuckDB check'
+          : '2. See the breaking example';
+    const repairRunning = cegis?.kind === 'repair' && cegis.streaming;
+    const optimizeRunning = cegis?.kind === 'optimize' && cegis.streaming;
+    let first: FlowStep['state'] = 'todo';
+    let second: FlowStep['state'] = 'todo';
+    let third: FlowStep['state'] = 'todo';
+    if (verifying) {
+      first = 'done';
+      second = 'active';
+    } else if (repairRunning) {
+      first = 'done';
+      second = 'done';
+      third = 'active';
+    } else if (optimizeRunning) {
+      first = 'done';
+      second = 'active';
+    } else if (report === null) {
+      first = 'active';
+    } else if (verified) {
+      first = 'done';
+      second = 'done';
+      third = 'done';
+    } else {
+      first = 'done';
+      second = 'active';
+    }
+    return [
+      { label: '1. Pick or paste SQL', state: first },
+      { label: step2Label, state: second },
+      { label: '3. Auto-fix & verify', state: third },
+    ] satisfies FlowStep[];
+  })();
+
   const optimizeSummary =
     mode === 'optimize' && report?.verdict === 'EQUIVALENT_BOUNDED'
       ? `Verified equivalent with ${divergenceCount(report.divergences)} across ${formatNumber(
@@ -503,16 +612,20 @@ export default function App() {
 
   const caseSummary = (() => {
     if (presetsLoading) {
-      return 'Loading curated SQL traps and real Chinook statistics from the API.';
+      return 'Loading example cases and real Chinook statistics.';
     }
     if (selectedId === CUSTOM_CASE_ID) {
-      return 'Custom SQL: edit the schema and both queries, then verify with DuckDB or repair with Fireworks Nexus.';
+      return 'Paste your own schema and queries, or try a starter below.';
     }
-    if (selectedPreset !== null) return selectedPreset.description;
+    if (selectedPreset !== null) {
+      return selectedPreset.mode === 'optimize'
+        ? OPTIMIZE_CASE_SUMMARY
+        : selectedPreset.description;
+    }
     if (presetsError !== null) {
-      return 'The preset list could not be loaded. Custom SQL is still available.';
+      return 'The example list could not be loaded. Custom SQL is still available.';
     }
-    return 'Select a case to load a schema and SQL pair.';
+    return 'Pick an example to load its schema and SQL pair.';
   })();
 
   return (
@@ -525,6 +638,9 @@ export default function App() {
         chinookInvoiceRows={chinookInvoiceRows}
       />
       <CaseBar
+        mode={mode}
+        intro={intro}
+        flow={flow}
         presets={presets}
         presetsLoading={presetsLoading}
         presetsError={presetsError}
@@ -537,6 +653,7 @@ export default function App() {
         schemaDDL={schemaDDL}
         onSchemaDDLChange={setSchemaDDL}
         onReset={handleReset}
+        onLoadCustomStarter={applyCustomStarter}
       />
       <main className="app-main">
         <SqlWorkbench
@@ -549,6 +666,7 @@ export default function App() {
           verifying={verifying}
           repairing={repairing}
           optimizing={optimizing}
+          fixed={fixed}
           onVerify={handleVerify}
           onRepair={() => void handleRepair()}
           onOptimize={() => void handleOptimize()}
@@ -567,9 +685,16 @@ export default function App() {
           onRepair={() => void handleRepair()}
           busy={busy !== null}
           chinookInvoiceRows={chinookInvoiceRows}
+          originalSql={originalSql}
+          rewriteSql={rewriteSql}
+          fixed={fixed}
         />
         {cegis !== null && (
-          <CegisPanel activity={cegis} onApplyRepair={handleApplyRepair} />
+          <CegisPanel
+            activity={cegis}
+            onApplyRepair={handleApplyRepair}
+            applied={fixed}
+          />
         )}
       </main>
       <footer className="footer">
