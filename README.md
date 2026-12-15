@@ -2,6 +2,9 @@
 
 **Counterexample-guided SQL rewrite equivalence prover and repair engine — powered by in-process DuckDB and Fireworks Nexus (`Nexus Auto — Open weights only`).**
 
+- **Live Demo (24/7):** https://rewritewitness.62-171-148-149.sslip.io *(DuckDB verification & witness replay are unlimited; live Fireworks Nexus repair/optimize endpoints are rate-limited to protect shared buildathon quota.)*
+- **Source Repository:** https://github.com/itsolaph/rewritewitness
+
 Developers and coding agents refactor and optimize SQL queries every day (`NOT EXISTS` → `NOT IN`, correlated subqueries → `JOIN`s, `LEFT JOIN` filter pushdown, `COUNT(*)` vs `COUNT(col)`). Broken rewrites routinely pass clean seed data in CI and silently corrupt revenue or analytics metrics in production.
 
 **RewriteWitness** executes both queries in an isolated in-memory **DuckDB v2** engine across multi-strategy adversarial relational universes (empty tables, NULL three-valued logic, join fan-out duplication, duplicate bags, extracted literal boundaries, and seeded relational fuzzing) plus real public SQLite data (**Chinook**). When the queries diverge, a Zeller **`ddmin`** delta-minimizer shrinks the failing database down to a **1–4 row minimal counterexample** and exports a standalone `witness.sql` script you can paste into DuckDB, SQLite, or PostgreSQL to verify in seconds. Then a **Counterexample-Guided Inductive Synthesis (CEGIS)** loop calls **Fireworks Nexus** (`model: "auto"`, `x-nexus-providers: fireworks`) with the counterexample database and output diff, and re-tests every candidate repair in DuckDB until zero divergences remain.

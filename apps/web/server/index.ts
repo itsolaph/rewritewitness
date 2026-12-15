@@ -209,7 +209,50 @@ function sendSse(res: Response, event: CegisProgressEvent): void {
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(express.json({ limit: BODY_LIMIT }));
+
+// ---------------------------------------------------------------------------
+// Sliding-window rate limiter for live AI endpoints (DuckDB stays unlimited)
+// ---------------------------------------------------------------------------
+
+const AI_LIMIT_PER_IP = Math.max(
+  1,
+  Number(process.env['AI_RATE_LIMIT_PER_IP_HOUR'] ?? 15),
+);
+const AI_LIMIT_GLOBAL = Math.max(
+  1,
+  Number(process.env['AI_RATE_LIMIT_GLOBAL_HOUR'] ?? 60),
+);
+const AI_WINDOW_MS = 60 * 60 * 1000;
+const aiHitsByIp = new Map<string, number[]>();
+let aiGlobalHits: number[] = [];
+
+function checkAiRateLimit(req: Request): { ok: true } | { ok: false; message: string } {
+  const now = Date.now();
+  const cutoff = now - AI_WINDOW_MS;
+  aiGlobalHits = aiGlobalHits.filter((t) => t > cutoff);
+  if (aiGlobalHits.length >= AI_LIMIT_GLOBAL) {
+    return {
+      ok: false,
+      message:
+        'Hourly shared demo quota reached for live Fireworks Nexus repair. Deterministic DuckDB verification and witness replay remain unlimited.',
+    };
+  }
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const prev = (aiHitsByIp.get(ip) ?? []).filter((t) => t > cutoff);
+  if (prev.length >= AI_LIMIT_PER_IP) {
+    aiHitsByIp.set(ip, prev);
+    return {
+      ok: false,
+      message: `Rate limit reached (${AI_LIMIT_PER_IP} live Fireworks Nexus runs/hour per IP). Deterministic DuckDB verification remains unlimited.`,
+    };
+  }
+  prev.push(now);
+  aiHitsByIp.set(ip, prev);
+  aiGlobalHits.push(now);
+  return { ok: true };
+}
 
 app.get('/api/health', (_req, res) => {
   const env = getNexusEnv();
@@ -268,12 +311,22 @@ function parseRepairBody(raw: unknown): RepairRequestBody {
 }
 
 app.post('/api/repair', async (req, res) => {
+  const limit = checkAiRateLimit(req);
+  if (!limit.ok) {
+    res.status(429).json({ error: limit.message });
+    return;
+  }
   const body = parseRepairBody(req.body);
   const result: CegisRepairResult = await repairWithCegis(body);
   res.json({ result });
 });
 
 app.post('/api/repair/stream', (req, res) => {
+  const limit = checkAiRateLimit(req);
+  if (!limit.ok) {
+    res.status(429).json({ error: limit.message });
+    return;
+  }
   let body: RepairRequestBody;
   try {
     body = parseRepairBody(req.body);
@@ -324,12 +377,22 @@ function parseOptimizeBody(raw: unknown): OptimizeRequestBody {
 }
 
 app.post('/api/optimize', async (req, res) => {
+  const limit = checkAiRateLimit(req);
+  if (!limit.ok) {
+    res.status(429).json({ error: limit.message });
+    return;
+  }
   const body = parseOptimizeBody(req.body);
   const result: OptimizeProveResult = await optimizeAndProve(body);
   res.json({ result });
 });
 
 app.post('/api/optimize/stream', (req, res) => {
+  const limit = checkAiRateLimit(req);
+  if (!limit.ok) {
+    res.status(429).json({ error: limit.message });
+    return;
+  }
   let body: OptimizeRequestBody;
   try {
     body = parseOptimizeBody(req.body);
