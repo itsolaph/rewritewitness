@@ -391,11 +391,19 @@ function looksLikeFilePath(value: string): boolean {
  * DuckDB performs replacement scans for `FROM 'file.csv'` and for quoted
  * identifiers that look like paths. Reject both forms before execution.
  */
+const DISTINCT_FROM_PREFIX_RE = /\bIS(?:\s+NOT)?\s+DISTINCT\s+$/i;
+
 function checkBareTableSources(statement: string): string[] {
   const errors: string[] = [];
   const pattern = new RegExp(BARE_TABLE_SOURCE_RE.source, 'gi');
   let match = pattern.exec(statement);
   while (match) {
+    // SQL `x IS [NOT] DISTINCT FROM 'lit'` is a comparison operator, not a table source.
+    const prefix = statement.slice(0, match.index);
+    if (/^FROM\b/i.test(match[0]) && DISTINCT_FROM_PREFIX_RE.test(prefix)) {
+      match = pattern.exec(statement);
+      continue;
+    }
     const singleQuoted = match[1];
     const quotedIdentifier = match[2] ?? match[3] ?? match[4];
     if (singleQuoted !== undefined) {

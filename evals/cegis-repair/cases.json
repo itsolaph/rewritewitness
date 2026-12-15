@@ -1,0 +1,430 @@
+[
+  {
+    "id": "null_01_not_in_billing_state",
+    "tags": [
+      "null_3vl",
+      "easy",
+      "preset"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE Customer (\n  CustomerId INTEGER PRIMARY KEY,\n  FirstName VARCHAR,\n  LastName VARCHAR,\n  State VARCHAR\n);\nCREATE TABLE Invoice (\n  InvoiceId INTEGER PRIMARY KEY,\n  CustomerId INTEGER REFERENCES Customer(CustomerId),\n  InvoiceDate TIMESTAMP,\n  BillingState VARCHAR,\n  Total DECIMAL(12,2)\n);\nCREATE TABLE InvoiceLine (\n  InvoiceLineId INTEGER PRIMARY KEY,\n  InvoiceId INTEGER REFERENCES Invoice(InvoiceId),\n  TrackId INTEGER,\n  UnitPrice DECIMAL(12,2),\n  Quantity INTEGER\n);\n",
+    "sqlitePath": "fixtures/Chinook_Sqlite.sqlite",
+    "originalSql": "SELECT c.CustomerId, i.InvoiceId\nFROM Customer c\nJOIN Invoice i ON i.CustomerId = c.CustomerId\nWHERE NOT EXISTS (\n  SELECT 1 FROM Invoice x\n  WHERE x.InvoiceId = i.InvoiceId AND x.BillingState IN ('CA', 'NY')\n)",
+    "rewriteSql": "SELECT c.CustomerId, i.InvoiceId\nFROM Customer c\nJOIN Invoice i ON i.CustomerId = c.CustomerId\nWHERE i.BillingState NOT IN ('CA', 'NY')"
+  },
+  {
+    "id": "null_02_not_in_subquery_mgr",
+    "tags": [
+      "null_3vl",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE departments (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  code VARCHAR\n);\nCREATE TABLE employees (\n  id INTEGER PRIMARY KEY,\n  dept_id INTEGER REFERENCES departments(id),\n  manager_id INTEGER,\n  name VARCHAR,\n  salary DECIMAL(12,2),\n  bonus DECIMAL(12,2),\n  tag VARCHAR\n);\n",
+    "originalSql": "SELECT e.id, e.name\nFROM employees e\nWHERE NOT EXISTS (\n  SELECT 1 FROM employees m WHERE m.manager_id = e.id\n)",
+    "rewriteSql": "SELECT e.id, e.name\nFROM employees e\nWHERE e.id NOT IN (SELECT m.manager_id FROM employees m)"
+  },
+  {
+    "id": "null_03_neq_drops_null",
+    "tags": [
+      "null_3vl",
+      "easy"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT id, name\nFROM customers\nWHERE region IS NULL OR region <> 'EU'",
+    "rewriteSql": "SELECT id, name\nFROM customers\nWHERE region <> 'EU'"
+  },
+  {
+    "id": "null_04_not_and_vs_de_morgan_null",
+    "tags": [
+      "null_3vl",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT id, customer_id, amount\nFROM orders\nWHERE NOT EXISTS (\n  SELECT 1 FROM orders o2\n  WHERE o2.id = orders.id AND o2.status = 'paid' AND o2.amount > 100\n)",
+    "rewriteSql": "SELECT id, customer_id, amount\nFROM orders\nWHERE status <> 'paid' OR amount <= 100"
+  },
+  {
+    "id": "null_05_coalesce_empty_collision",
+    "tags": [
+      "null_3vl",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE departments (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  code VARCHAR\n);\nCREATE TABLE employees (\n  id INTEGER PRIMARY KEY,\n  dept_id INTEGER REFERENCES departments(id),\n  manager_id INTEGER,\n  name VARCHAR,\n  salary DECIMAL(12,2),\n  bonus DECIMAL(12,2),\n  tag VARCHAR\n);\n",
+    "originalSql": "SELECT e.id, d.id AS dept_id\nFROM employees e\nJOIN departments d\n  ON (e.tag = d.code OR (e.tag IS NULL AND d.code IS NULL))",
+    "rewriteSql": "SELECT e.id, d.id AS dept_id\nFROM employees e\nJOIN departments d\n  ON COALESCE(e.tag, '') = COALESCE(d.code, '')"
+  },
+  {
+    "id": "null_06_bonus_arith_case",
+    "tags": [
+      "null_3vl",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE departments (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  code VARCHAR\n);\nCREATE TABLE employees (\n  id INTEGER PRIMARY KEY,\n  dept_id INTEGER REFERENCES departments(id),\n  manager_id INTEGER,\n  name VARCHAR,\n  salary DECIMAL(12,2),\n  bonus DECIMAL(12,2),\n  tag VARCHAR\n);\n",
+    "originalSql": "SELECT id, salary + COALESCE(bonus, 0) AS total_comp\nFROM employees\nWHERE salary IS NOT NULL",
+    "rewriteSql": "SELECT id, CASE WHEN bonus > 0 THEN salary + bonus ELSE salary END AS total_comp\nFROM employees\nWHERE salary IS NOT NULL"
+  },
+  {
+    "id": "outer_01_left_join_where",
+    "tags": [
+      "outer_join_empty",
+      "easy",
+      "preset"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id, c.name, COUNT(o.id) AS paid_orders\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id AND o.status = 'paid'\nGROUP BY c.id, c.name",
+    "rewriteSql": "SELECT c.id, c.name, COUNT(o.id) AS paid_orders\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.status = 'paid'\nGROUP BY c.id, c.name"
+  },
+  {
+    "id": "outer_02_or_is_null_trap",
+    "tags": [
+      "outer_join_empty",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id, o.id AS order_id, o.status\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id AND o.status = 'paid'",
+    "rewriteSql": "SELECT c.id, o.id AS order_id, o.status\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.status = 'paid' OR o.status IS NULL"
+  },
+  {
+    "id": "outer_03_double_left_join_where",
+    "tags": [
+      "outer_join_empty",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id, COUNT(s.id) AS delivered_shipments\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nLEFT JOIN shipments s ON s.order_id = o.id AND s.delivered = TRUE\nGROUP BY c.id",
+    "rewriteSql": "SELECT c.id, COUNT(s.id) AS delivered_shipments\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nLEFT JOIN shipments s ON s.order_id = o.id\nWHERE s.delivered = TRUE\nGROUP BY c.id"
+  },
+  {
+    "id": "outer_04_corr_count_missing_coalesce",
+    "tags": [
+      "outer_join_empty",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id,\n       (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid') AS paid_cnt\nFROM customers c",
+    "rewriteSql": "WITH paid AS (\n  SELECT customer_id, COUNT(*) AS paid_cnt\n  FROM orders\n  WHERE status = 'paid'\n  GROUP BY customer_id\n)\nSELECT c.id, p.paid_cnt\nFROM customers c\nLEFT JOIN paid p ON p.customer_id = c.id"
+  },
+  {
+    "id": "outer_05_anti_join_nullable_col",
+    "tags": [
+      "outer_join_empty",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id, c.name\nFROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)",
+    "rewriteSql": "SELECT c.id, c.name\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.amount IS NULL"
+  },
+  {
+    "id": "outer_06_corr_sum_zero_vs_null",
+    "tags": [
+      "outer_join_empty",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id,\n       COALESCE((SELECT SUM(o.amount) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid'), 0) AS paid_total\nFROM customers c",
+    "rewriteSql": "WITH paid AS (\n  SELECT customer_id, SUM(amount) AS paid_total\n  FROM orders\n  WHERE status = 'paid'\n  GROUP BY customer_id\n)\nSELECT c.id, p.paid_total\nFROM customers c\nLEFT JOIN paid p ON p.customer_id = c.id"
+  },
+  {
+    "id": "fanout_01_chinook_exists_join",
+    "tags": [
+      "join_fanout",
+      "easy",
+      "preset"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE Customer (\n  CustomerId INTEGER PRIMARY KEY,\n  FirstName VARCHAR,\n  LastName VARCHAR,\n  State VARCHAR\n);\nCREATE TABLE Invoice (\n  InvoiceId INTEGER PRIMARY KEY,\n  CustomerId INTEGER REFERENCES Customer(CustomerId),\n  InvoiceDate TIMESTAMP,\n  BillingState VARCHAR,\n  Total DECIMAL(12,2)\n);\nCREATE TABLE InvoiceLine (\n  InvoiceLineId INTEGER PRIMARY KEY,\n  InvoiceId INTEGER REFERENCES Invoice(InvoiceId),\n  TrackId INTEGER,\n  UnitPrice DECIMAL(12,2),\n  Quantity INTEGER\n);\n",
+    "sqlitePath": "fixtures/Chinook_Sqlite.sqlite",
+    "originalSql": "SELECT c.CustomerId, c.FirstName, c.LastName, SUM(i.Total) AS total_spent\nFROM Customer c\nJOIN Invoice i ON i.CustomerId = c.CustomerId\nWHERE EXISTS (SELECT 1 FROM InvoiceLine il WHERE il.InvoiceId = i.InvoiceId)\nGROUP BY c.CustomerId, c.FirstName, c.LastName",
+    "rewriteSql": "SELECT c.CustomerId, c.FirstName, c.LastName, SUM(i.Total) AS total_spent\nFROM Customer c\nJOIN Invoice i ON i.CustomerId = c.CustomerId\nJOIN InvoiceLine il ON il.InvoiceId = i.InvoiceId\nGROUP BY c.CustomerId, c.FirstName, c.LastName"
+  },
+  {
+    "id": "fanout_02_two_child_chasm",
+    "tags": [
+      "join_fanout",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  amount DECIMAL(12,2)\n);\n",
+    "originalSql": "SELECT c.id,\n       COALESCE((SELECT SUM(o.amount) FROM orders o WHERE o.customer_id = c.id), 0) AS gross,\n       COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.customer_id = c.id), 0) AS refunded\nFROM customers c",
+    "rewriteSql": "SELECT c.id,\n       COALESCE(SUM(o.amount), 0) AS gross,\n       COALESCE(SUM(r.amount), 0) AS refunded\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nLEFT JOIN refunds r ON r.customer_id = c.id\nGROUP BY c.id"
+  },
+  {
+    "id": "fanout_03_bag_semijoin_no_pk",
+    "tags": [
+      "join_fanout",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE page_views (\n  user_id INTEGER,\n  page VARCHAR,\n  country VARCHAR,\n  duration_ms INTEGER\n);\nCREATE TABLE subscriptions (\n  id INTEGER PRIMARY KEY,\n  user_id INTEGER,\n  plan VARCHAR,\n  active BOOLEAN\n);\n",
+    "originalSql": "SELECT pv.user_id, pv.page, pv.duration_ms\nFROM page_views pv\nWHERE EXISTS (\n  SELECT 1 FROM subscriptions s WHERE s.user_id = pv.user_id AND s.active = TRUE\n)",
+    "rewriteSql": "SELECT pv.user_id, pv.page, pv.duration_ms\nFROM page_views pv\nJOIN subscriptions s ON s.user_id = pv.user_id AND s.active = TRUE"
+  },
+  {
+    "id": "fanout_04_avg_multi_shipment",
+    "tags": [
+      "join_fanout",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT o.customer_id, AVG(o.amount) AS avg_order\nFROM orders o\nWHERE EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id)\nGROUP BY o.customer_id",
+    "rewriteSql": "SELECT o.customer_id, AVG(o.amount) AS avg_order\nFROM orders o\nJOIN shipments s ON s.order_id = o.id\nGROUP BY o.customer_id"
+  },
+  {
+    "id": "fanout_05_sum_plus_child_count",
+    "tags": [
+      "join_fanout",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE Customer (\n  CustomerId INTEGER PRIMARY KEY,\n  FirstName VARCHAR,\n  LastName VARCHAR,\n  State VARCHAR\n);\nCREATE TABLE Invoice (\n  InvoiceId INTEGER PRIMARY KEY,\n  CustomerId INTEGER REFERENCES Customer(CustomerId),\n  InvoiceDate TIMESTAMP,\n  BillingState VARCHAR,\n  Total DECIMAL(12,2)\n);\nCREATE TABLE InvoiceLine (\n  InvoiceLineId INTEGER PRIMARY KEY,\n  InvoiceId INTEGER REFERENCES Invoice(InvoiceId),\n  TrackId INTEGER,\n  UnitPrice DECIMAL(12,2),\n  Quantity INTEGER\n);\n",
+    "sqlitePath": "fixtures/Chinook_Sqlite.sqlite",
+    "originalSql": "SELECT c.CustomerId,\n       COALESCE((SELECT SUM(i.Total) FROM Invoice i WHERE i.CustomerId = c.CustomerId), 0) AS total_spent,\n       (SELECT COUNT(DISTINCT il.TrackId)\n          FROM Invoice i2 JOIN InvoiceLine il ON il.InvoiceId = i2.InvoiceId\n         WHERE i2.CustomerId = c.CustomerId) AS distinct_tracks\nFROM Customer c",
+    "rewriteSql": "SELECT c.CustomerId,\n       COALESCE(SUM(i.Total), 0) AS total_spent,\n       COUNT(DISTINCT il.TrackId) AS distinct_tracks\nFROM Customer c\nLEFT JOIN Invoice i ON i.CustomerId = c.CustomerId\nLEFT JOIN InvoiceLine il ON il.InvoiceId = i.InvoiceId\nGROUP BY c.CustomerId"
+  },
+  {
+    "id": "fanout_06_sum_in_subquery_join",
+    "tags": [
+      "join_fanout",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT o.customer_id, SUM(o.amount) AS shipped_total\nFROM orders o\nWHERE o.id IN (SELECT s.order_id FROM shipments s)\nGROUP BY o.customer_id",
+    "rewriteSql": "SELECT o.customer_id, SUM(o.amount) AS shipped_total\nFROM orders o\nJOIN shipments s ON s.order_id = o.id\nGROUP BY o.customer_id"
+  },
+  {
+    "id": "agg_01_count_star_empty",
+    "tags": [
+      "aggregate_null_having",
+      "easy",
+      "preset"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id, c.name, COUNT(o.id) AS order_count\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nGROUP BY c.id, c.name",
+    "rewriteSql": "SELECT c.id, c.name, COUNT(*) AS order_count\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nGROUP BY c.id, c.name"
+  },
+  {
+    "id": "agg_02_avg_null_denom",
+    "tags": [
+      "aggregate_null_having",
+      "easy",
+      "preset"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE stripe_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\nCREATE TABLE wire_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\n",
+    "originalSql": "SELECT AVG(amount) AS avg_amount\nFROM stripe_payments\nWHERE status = 'paid'",
+    "rewriteSql": "SELECT SUM(amount) / COUNT(*) AS avg_amount\nFROM stripe_payments\nWHERE status = 'paid'"
+  },
+  {
+    "id": "agg_03_having_vs_where_sum",
+    "tags": [
+      "aggregate_null_having",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT customer_id, SUM(amount) AS total_amount\nFROM orders\nGROUP BY customer_id\nHAVING SUM(amount) >= 100",
+    "rewriteSql": "SELECT customer_id, SUM(amount) AS total_amount\nFROM orders\nWHERE amount >= 100\nGROUP BY customer_id"
+  },
+  {
+    "id": "agg_04_empty_table_group_by",
+    "tags": [
+      "aggregate_null_having",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE stripe_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\nCREATE TABLE wire_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\n",
+    "originalSql": "SELECT SUM(amount) AS paid_sum\nFROM stripe_payments\nWHERE status = 'paid'",
+    "rewriteSql": "SELECT SUM(amount) AS paid_sum\nFROM stripe_payments\nWHERE status = 'paid'\nGROUP BY status"
+  },
+  {
+    "id": "agg_05_sum_case_else_zero",
+    "tags": [
+      "aggregate_null_having",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT customer_id, SUM(CASE WHEN status = 'paid' THEN amount END) AS paid_sum\nFROM orders\nGROUP BY customer_id",
+    "rewriteSql": "SELECT customer_id, SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END) AS paid_sum\nFROM orders\nGROUP BY customer_id"
+  },
+  {
+    "id": "agg_06_count_distinct_coalesce",
+    "tags": [
+      "aggregate_null_having",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE page_views (\n  user_id INTEGER,\n  page VARCHAR,\n  country VARCHAR,\n  duration_ms INTEGER\n);\nCREATE TABLE subscriptions (\n  id INTEGER PRIMARY KEY,\n  user_id INTEGER,\n  plan VARCHAR,\n  active BOOLEAN\n);\n",
+    "originalSql": "SELECT user_id, COUNT(DISTINCT country) AS country_cnt\nFROM page_views\nGROUP BY user_id",
+    "rewriteSql": "SELECT user_id, COUNT(DISTINCT COALESCE(country, 'UNKNOWN')) AS country_cnt\nFROM page_views\nGROUP BY user_id"
+  },
+  {
+    "id": "bag_01_union_vs_union_all",
+    "tags": [
+      "bag_set_window",
+      "easy",
+      "preset"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE stripe_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\nCREATE TABLE wire_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\n",
+    "originalSql": "SELECT id, customer_id, amount FROM stripe_payments\nUNION ALL\nSELECT id, customer_id, amount FROM wire_payments",
+    "rewriteSql": "SELECT id, customer_id, amount FROM stripe_payments\nUNION\nSELECT id, customer_id, amount FROM wire_payments"
+  },
+  {
+    "id": "bag_02_except_vs_not_exists",
+    "tags": [
+      "bag_set_window",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE stripe_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\nCREATE TABLE wire_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\n",
+    "originalSql": "SELECT customer_id FROM stripe_payments\nEXCEPT\nSELECT customer_id FROM wire_payments",
+    "rewriteSql": "SELECT s.customer_id\nFROM stripe_payments s\nWHERE NOT EXISTS (SELECT 1 FROM wire_payments w WHERE w.customer_id = s.customer_id)"
+  },
+  {
+    "id": "bag_03_intersect_vs_join",
+    "tags": [
+      "bag_set_window",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE stripe_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\nCREATE TABLE wire_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\n",
+    "originalSql": "SELECT customer_id FROM stripe_payments\nINTERSECT\nSELECT customer_id FROM wire_payments",
+    "rewriteSql": "SELECT s.customer_id\nFROM stripe_payments s\nJOIN wire_payments w ON w.customer_id = s.customer_id"
+  },
+  {
+    "id": "bag_04_max_subquery_vs_rownum_ties",
+    "tags": [
+      "bag_set_window",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT o.customer_id, o.id, o.amount\nFROM orders o\nWHERE o.amount = (\n  SELECT MAX(o2.amount) FROM orders o2 WHERE o2.customer_id = o.customer_id\n)",
+    "rewriteSql": "WITH ranked AS (\n  SELECT customer_id, id, amount,\n         ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY amount DESC) AS rn\n  FROM orders\n)\nSELECT customer_id, id, amount FROM ranked WHERE rn = 1"
+  },
+  {
+    "id": "bag_05_dense_rank_vs_rank",
+    "tags": [
+      "bag_set_window",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE departments (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  code VARCHAR\n);\nCREATE TABLE employees (\n  id INTEGER PRIMARY KEY,\n  dept_id INTEGER REFERENCES departments(id),\n  manager_id INTEGER,\n  name VARCHAR,\n  salary DECIMAL(12,2),\n  bonus DECIMAL(12,2),\n  tag VARCHAR\n);\n",
+    "originalSql": "WITH ranked AS (\n  SELECT id, dept_id, salary,\n         DENSE_RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC NULLS LAST) AS dr\n  FROM employees\n)\nSELECT id, dept_id, salary FROM ranked WHERE dr <= 2",
+    "rewriteSql": "WITH ranked AS (\n  SELECT id, dept_id, salary,\n         RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC NULLS LAST) AS rk\n  FROM employees\n)\nSELECT id, dept_id, salary FROM ranked WHERE rk <= 2"
+  },
+  {
+    "id": "bag_06_distinct_drops_real_dups",
+    "tags": [
+      "bag_set_window",
+      "medium"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE page_views (\n  user_id INTEGER,\n  page VARCHAR,\n  country VARCHAR,\n  duration_ms INTEGER\n);\nCREATE TABLE subscriptions (\n  id INTEGER PRIMARY KEY,\n  user_id INTEGER,\n  plan VARCHAR,\n  active BOOLEAN\n);\n",
+    "originalSql": "SELECT pv.user_id, pv.page\nFROM page_views pv\nWHERE pv.user_id IN (SELECT s.user_id FROM subscriptions s)",
+    "rewriteSql": "SELECT DISTINCT pv.user_id, pv.page\nFROM page_views pv\nJOIN subscriptions s ON s.user_id = pv.user_id"
+  },
+  {
+    "id": "cmp_01_fanout_outer_coalesce",
+    "tags": [
+      "compound_multi_bug",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id,\n       COALESCE((SELECT SUM(o.amount) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid'), 0) AS paid_total,\n       (SELECT COUNT(s.id)\n          FROM orders o2 JOIN shipments s ON s.order_id = o2.id\n         WHERE o2.customer_id = c.id AND s.delivered = TRUE) AS delivered_cnt\nFROM customers c",
+    "rewriteSql": "SELECT c.id,\n       SUM(o.amount) AS paid_total,\n       COUNT(*) AS delivered_cnt\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nLEFT JOIN shipments s ON s.order_id = o.id\nWHERE o.status = 'paid' AND s.delivered = TRUE\nGROUP BY c.id"
+  },
+  {
+    "id": "cmp_02_left_join_where_plus_not_in",
+    "tags": [
+      "compound_multi_bug",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id, COUNT(o.id) AS active_orders\nFROM customers c\nLEFT JOIN orders o\n  ON o.customer_id = c.id\n AND (o.status IS NULL OR o.status <> 'cancelled')\nWHERE NOT EXISTS (\n  SELECT 1 FROM refunds r WHERE r.customer_id = c.id AND r.reason = 'fraud'\n)\nGROUP BY c.id",
+    "rewriteSql": "SELECT c.id, COUNT(*) AS active_orders\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.status <> 'cancelled'\n  AND c.id NOT IN (SELECT r.customer_id FROM refunds r WHERE r.reason = 'fraud')\nGROUP BY c.id"
+  },
+  {
+    "id": "cmp_03_two_child_inner_and_null",
+    "tags": [
+      "compound_multi_bug",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id,\n       COALESCE((SELECT SUM(o.amount) FROM orders o WHERE o.customer_id = c.id AND (o.status IS NULL OR o.status <> 'void')), 0)\n       - COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.customer_id = c.id), 0) AS net_rev\nFROM customers c",
+    "rewriteSql": "SELECT c.id,\n       SUM(o.amount) - SUM(r.amount) AS net_rev\nFROM customers c\nJOIN orders o ON o.customer_id = c.id\nLEFT JOIN refunds r ON r.customer_id = c.id\nWHERE o.status <> 'void'\nGROUP BY c.id"
+  },
+  {
+    "id": "cmp_04_avg_null_and_having_where",
+    "tags": [
+      "compound_multi_bug",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT customer_id, AVG(amount) AS avg_amt\nFROM orders\nWHERE (status IS NULL OR status <> 'cancelled')\nGROUP BY customer_id\nHAVING AVG(amount) >= 50",
+    "rewriteSql": "SELECT customer_id, SUM(amount) / COUNT(*) AS avg_amt\nFROM orders\nWHERE status <> 'cancelled' AND amount >= 50\nGROUP BY customer_id"
+  },
+  {
+    "id": "cmp_05_union_and_null_status",
+    "tags": [
+      "compound_multi_bug",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE stripe_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\nCREATE TABLE wire_payments (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER,\n  amount DECIMAL(12,2),\n  status VARCHAR\n);\n",
+    "originalSql": "SELECT id, customer_id, amount FROM stripe_payments WHERE NOT EXISTS (SELECT 1 FROM stripe_payments s2 WHERE s2.id = stripe_payments.id AND s2.status = 'failed')\nUNION ALL\nSELECT id, customer_id, amount FROM wire_payments WHERE NOT EXISTS (SELECT 1 FROM wire_payments w2 WHERE w2.id = wire_payments.id AND w2.status = 'failed')",
+    "rewriteSql": "SELECT id, customer_id, amount FROM stripe_payments WHERE status <> 'failed'\nUNION\nSELECT id, customer_id, amount FROM wire_payments WHERE status <> 'failed'"
+  },
+  {
+    "id": "cmp_06_bag_fanout_and_not_in_null",
+    "tags": [
+      "compound_multi_bug",
+      "hard"
+    ],
+    "expectedDivergent": true,
+    "schemaDDL": "\nCREATE TABLE page_views (\n  user_id INTEGER,\n  page VARCHAR,\n  country VARCHAR,\n  duration_ms INTEGER\n);\nCREATE TABLE subscriptions (\n  id INTEGER PRIMARY KEY,\n  user_id INTEGER,\n  plan VARCHAR,\n  active BOOLEAN\n);\n",
+    "originalSql": "SELECT pv.user_id, SUM(pv.duration_ms) AS total_ms\nFROM page_views pv\nWHERE (pv.country IS NULL OR pv.country <> 'XX')\n  AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = pv.user_id AND s.active = TRUE)\nGROUP BY pv.user_id",
+    "rewriteSql": "SELECT pv.user_id, SUM(pv.duration_ms) AS total_ms\nFROM page_views pv\nJOIN subscriptions s ON s.user_id = pv.user_id\nWHERE pv.country <> 'XX' AND s.active = TRUE\nGROUP BY pv.user_id"
+  },
+  {
+    "id": "equiv_01_exists_to_distinct_join",
+    "tags": [
+      "equiv_guard",
+      "negative"
+    ],
+    "expectedDivergent": false,
+    "schemaDDL": "\nCREATE TABLE Customer (\n  CustomerId INTEGER PRIMARY KEY,\n  FirstName VARCHAR,\n  LastName VARCHAR,\n  State VARCHAR\n);\nCREATE TABLE Invoice (\n  InvoiceId INTEGER PRIMARY KEY,\n  CustomerId INTEGER REFERENCES Customer(CustomerId),\n  InvoiceDate TIMESTAMP,\n  BillingState VARCHAR,\n  Total DECIMAL(12,2)\n);\nCREATE TABLE InvoiceLine (\n  InvoiceLineId INTEGER PRIMARY KEY,\n  InvoiceId INTEGER REFERENCES Invoice(InvoiceId),\n  TrackId INTEGER,\n  UnitPrice DECIMAL(12,2),\n  Quantity INTEGER\n);\n",
+    "sqlitePath": "fixtures/Chinook_Sqlite.sqlite",
+    "originalSql": "SELECT c.CustomerId, SUM(i.Total) AS total_spent\nFROM Customer c\nJOIN Invoice i ON i.CustomerId = c.CustomerId\nWHERE EXISTS (SELECT 1 FROM InvoiceLine il WHERE il.InvoiceId = i.InvoiceId)\nGROUP BY c.CustomerId",
+    "rewriteSql": "SELECT c.CustomerId, SUM(i.Total) AS total_spent\nFROM Customer c\nJOIN Invoice i ON i.CustomerId = c.CustomerId\nJOIN (SELECT DISTINCT InvoiceId FROM InvoiceLine) il ON il.InvoiceId = i.InvoiceId\nGROUP BY c.CustomerId"
+  },
+  {
+    "id": "equiv_02_corr_to_cte_coalesce",
+    "tags": [
+      "equiv_guard",
+      "negative"
+    ],
+    "expectedDivergent": false,
+    "schemaDDL": "\nCREATE TABLE customers (\n  id INTEGER PRIMARY KEY,\n  name VARCHAR,\n  email VARCHAR,\n  region VARCHAR\n);\nCREATE TABLE orders (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  status VARCHAR,\n  amount DECIMAL(12,2)\n);\nCREATE TABLE refunds (\n  id INTEGER PRIMARY KEY,\n  customer_id INTEGER REFERENCES customers(id),\n  order_id INTEGER REFERENCES orders(id),\n  amount DECIMAL(12,2),\n  reason VARCHAR\n);\nCREATE TABLE shipments (\n  id INTEGER PRIMARY KEY,\n  order_id INTEGER REFERENCES orders(id),\n  carrier VARCHAR,\n  delivered BOOLEAN\n);\n",
+    "originalSql": "SELECT c.id,\n       (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid') AS paid_cnt\nFROM customers c",
+    "rewriteSql": "WITH paid AS (\n  SELECT customer_id, COUNT(*) AS paid_cnt\n  FROM orders WHERE status = 'paid' GROUP BY customer_id\n)\nSELECT c.id, COALESCE(p.paid_cnt, 0) AS paid_cnt\nFROM customers c\nLEFT JOIN paid p ON p.customer_id = c.id"
+  }
+]

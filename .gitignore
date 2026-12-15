@@ -7,3 +7,12 @@ dist/
 .DS_Store
 qa-screenshots/
 coverage/
+
+# Ephemeral eval run outputs (keep cases, runner, metrics, narrative, and scores.tsv tracked)
+evals/*/baseline/
+evals/*/v*/
+evals/*/report.html
+evals/*/canary_*.jsonl
+evals/*/build_cases.mjs
+evals/*/case_audit.json
+evals/*/INPUTS_REVIEW.md

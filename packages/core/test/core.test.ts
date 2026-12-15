@@ -177,6 +177,23 @@ describe('fail-closed safety validation', () => {
     ).toBe(false);
     // A normal quoted table name is still allowed.
     expect(validateReadOnlySql('SELECT * FROM "Customer"').ok).toBe(true);
+    // SQL IS [NOT] DISTINCT FROM with a string literal is a comparison operator, not a table source.
+    expect(
+      validateReadOnlySql(
+        "SELECT id FROM customers WHERE region IS DISTINCT FROM 'EU'",
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateReadOnlySql(
+        "SELECT id FROM customers WHERE region IS NOT DISTINCT FROM 'EU'",
+      ).ok,
+    ).toBe(true);
+    // Mixed valid IS DISTINCT FROM + real replacement scan must still fail closed.
+    expect(
+      validateReadOnlySql(
+        "SELECT * FROM '/etc/passwd' WHERE region IS DISTINCT FROM 'EU'",
+      ).ok,
+    ).toBe(false);
   });
 
   it('rejects multi-statement SQL injection attempts', () => {

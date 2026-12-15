@@ -297,17 +297,24 @@ class TelemetryRecorder {
 // Nexus prompt construction and response parsing
 // ---------------------------------------------------------------------------
 
-const REPAIR_SYSTEM_PROMPT = `You are RewriteWitness's CEGIS repair engine. You repair broken SQL rewrites using concrete, minimized counterexample witnesses produced by a DuckDB equivalence fuzzer.
+function buildRepairSystemPrompt(roundNumber: number): string {
+  const candidateRule =
+    roundNumber <= 1
+      ? 'Provide exactly 1 candidate — your single best repair. Keep rootCauseSummary under 15 words and strategy under 10 words.'
+      : 'Provide 2 distinct candidates. Keep rootCauseSummary under 20 words and each strategy under 12 words.';
+
+  return `You are RewriteWitness's CEGIS repair engine. You repair broken SQL rewrites using concrete, minimized counterexample witnesses produced by a DuckDB equivalence fuzzer.
 
 Rules:
 - Each candidate must be a SINGLE read-only statement: SELECT or WITH ... SELECT. No DDL, no DML, no ATTACH/PRAGMA/COPY. Unsafe SQL is rejected automatically.
-- Preserve the structural style of the broken rewrite where possible. Do NOT return the original query verbatim unless nothing else works; if you must, label it "original fallback".
+- Preserve the structural style of the broken rewrite where possible and avoid returning the original query verbatim (prefer an equivalent form such as IS [NOT] DISTINCT FROM, a pre-aggregated or filtered CTE/subquery, CASE/FILTER, or DISTINCT semi-join).
 - Every accumulated witness must pass simultaneously; fixing one while breaking another will be caught and fed back to you.
 - Pay close attention to SQL NULL semantics (three-valued logic), empty groups, row multiplicity from joins, and duplicate bags.
 
 Respond with ONLY valid JSON, no prose:
-{"rootCauseSummary": "<one short paragraph>", "candidates": [{"label": "<short label>", "strategy": "<one sentence>", "sql": "<the repaired query>"}]}
-Provide 2 or 3 candidates. Keep rootCauseSummary under 40 words and each strategy under 20 words. Keep the SQL compact: no comments, no explanations inside the SQL. The JSON must be complete and syntactically valid.`;
+{"rootCauseSummary": "<short diagnosis>", "candidates": [{"label": "<short label>", "strategy": "<short strategy>", "sql": "<the repaired query>"}]}
+${candidateRule} Keep the SQL compact: no comments, no explanations inside the SQL. The JSON must be complete and syntactically valid.`;
+}
 
 const OPTIMIZE_SYSTEM_PROMPT = `You are RewriteWitness's Optimize & Prove engine. Given a slow SQL query and its schema, propose faster, structurally rewritten alternatives (for example: replace correlated subqueries with pre-aggregated CTEs joined once, replace IN with EXISTS, pre-aggregate before joining).
 
@@ -598,7 +605,7 @@ async function runCegisLoop(args: LoopRunArgs): Promise<LoopRunOutcome> {
     try {
       const response = await args.client.chat(
         [
-          { role: 'system', content: REPAIR_SYSTEM_PROMPT },
+          { role: 'system', content: buildRepairSystemPrompt(roundNumber) },
           {
             role: 'user',
             content: buildRepairUserPrompt(args, witnesses),

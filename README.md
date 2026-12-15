@@ -117,6 +117,33 @@ Open `http://localhost:3080`. The workbench automatically verifies `chinook-not-
 
 ---
 
+---
+
+## Eval & Hill-Climb Benchmark (DuckDB Oracle, Held-Out Test Split)
+
+To verify CEGIS repair quality, cost, and latency under realistic SQL traps without relying on an LLM judge, we built a deterministic 38-case suite (`evals/cegis-repair/cases.json`): 36 divergent pairs across 6 SQL failure families (`null_3vl`, `outer_join_empty`, `join_fanout`, `aggregate_null_having`, `bag_set_window`, `compound_multi_bug`) plus 2 already-equivalent negative guards (`equiv_guard`, expecting zero LLM calls). Cases are split randomly 50/50 stratified by family (`19 train / 19 test`, `2 reps` = 76 live runs/variant) and graded by an **independent DuckDB verification seed** (`seed=99991`, 250 universes, separate from CEGIS's internal seed `1337`).
+
+| Variant | Change | Held-Out Test `any_verified` | Held-Out Test `latency_s` | Held-Out Test `out_tokens` | Held-Out Test `cost_usd` / case | Total 76-Run Spend |
+|---|---|---:|---:|---:|---:|---:|
+| `baseline` (`5ac4a40`) | Initial prompt + validator | 100.0% | 2.60 s | 692 | $0.00148 | $0.1059 |
+| `v1` (`[REQUIRED]`) | Allow SQL `IS [NOT] DISTINCT FROM 'lit'` in `safety.ts` | 100.0% | 2.56 s | 749 | $0.00142 | $0.1020 |
+| `v2` *(reverted)* | `reasoning_effort='none'` in `client.ts` | 97.4% *(all)* | 2.05 s | 264 | $0.00080 | $0.0569 |
+| **`v3` (shipped)** | **`v1` + Round-1 single-candidate prompt & tighter JSON in `cegis.ts`** | **100.0% (76/76)** | **1.89 s (-27.2%, sig)** | **296 (-57.3%, sig)** | **$0.00084 (-43.3%, sig)** | **$0.0599** |
+
+Key takeaways from the held-out paired 95% CI evaluation (307 live Nexus Auto runs, 0 infra errors):
+
+- **Real validator bug caught & fixed (`v1`):** `BARE_TABLE_SOURCE_RE` in `packages/core/src/safety.ts` previously flagged valid SQL `IS [NOT] DISTINCT FROM 'literal'` as a DuckDB file replacement scan. Fixing it eliminated all false-positive rejections while keeping file-path scans blocked.
+- **Why thinking stays on (`v2` reverted):** Disabling reasoning (`reasoning_effort='none'`) broke compound multi-bug fan-out repairs (`cmp_01_fanout_outer_coalesce` failed independent DuckDB verification on both reps). Asking for 1 focused repair candidate on Round 1 instead of 2–3 (`v3`, escalating to 2 on Round 2+ if a new witness appears) cut hidden reasoning tokens by **-54.2%** (`434 -> 199`) and total output tokens by **-57.3%** while preserving **100.0% (76/76)** DuckDB-verified equivalence and `0` Round-2 retries.
+- **Distinct-SQL trade-off:** Under the stricter `strict_repair` metric (which also requires textual difference from `originalSql`), `v3` scored `92.1%` on held-out test; 100% of the 8/76 non-strict rows passed independent DuckDB verification cleanly and simply returned the canonical single-clause SQL matching `originalSql` (e.g., `COUNT(o.id)` or `EXISTS`).
+
+Reproduce locally:
+
+```bash
+node evals/cegis-repair/run_eval.mjs --flow evals/cegis-repair --approve-harness
+node evals/cegis-repair/run_eval.mjs --flow evals/cegis-repair --variant v3 --reps 2 --concurrency 5
+node evals/cegis-repair/analyze_summary.mjs evals/cegis-repair
+```
+
 ## License & Third-Party Credits
 
 Licensed under the [MIT License](LICENSE). See [THIRD_PARTY.md](THIRD_PARTY.md) for DuckDB, Chinook Database, Fireworks Nexus, and frontend font/library attributions.

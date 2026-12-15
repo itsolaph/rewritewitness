@@ -1,0 +1,115 @@
+{
+  "current_round": 3,
+  "reps": 2,
+  "goal": {
+    "target": "cost_usd",
+    "direction": "lower",
+    "hold": [
+      "strict_repair",
+      "any_verified",
+      "round1_pass"
+    ],
+    "quality_floor": {
+      "strict_repair": 0.95
+    }
+  },
+  "approve_each_round": false,
+  "best": {
+    "round_strict": 1,
+    "round_cost_latency_100pct_equiv": 3,
+    "test_strict_v1": 1,
+    "test_strict_v3": 0.9211,
+    "test_any_verified_v3": 1
+  },
+  "train_ids": [
+    "agg_03_having_vs_where_sum",
+    "agg_05_sum_case_else_zero",
+    "agg_06_count_distinct_coalesce",
+    "bag_01_union_vs_union_all",
+    "bag_05_dense_rank_vs_rank",
+    "bag_06_distinct_drops_real_dups",
+    "cmp_01_fanout_outer_coalesce",
+    "cmp_02_left_join_where_plus_not_in",
+    "cmp_06_bag_fanout_and_not_in_null",
+    "equiv_01_exists_to_distinct_join",
+    "fanout_02_two_child_chasm",
+    "fanout_03_bag_semijoin_no_pk",
+    "fanout_06_sum_in_subquery_join",
+    "null_01_not_in_billing_state",
+    "null_03_neq_drops_null",
+    "null_05_coalesce_empty_collision",
+    "outer_01_left_join_where",
+    "outer_02_or_is_null_trap",
+    "outer_03_double_left_join_where"
+  ],
+  "test_ids": [
+    "agg_01_count_star_empty",
+    "agg_02_avg_null_denom",
+    "agg_04_empty_table_group_by",
+    "bag_02_except_vs_not_exists",
+    "bag_03_intersect_vs_join",
+    "bag_04_max_subquery_vs_rownum_ties",
+    "cmp_03_two_child_inner_and_null",
+    "cmp_04_avg_null_and_having_where",
+    "cmp_05_union_and_null_status",
+    "equiv_02_corr_to_cte_coalesce",
+    "fanout_01_chinook_exists_join",
+    "fanout_04_avg_multi_shipment",
+    "fanout_05_sum_plus_child_count",
+    "null_02_not_in_subquery_mgr",
+    "null_04_not_and_vs_de_morgan_null",
+    "null_06_bonus_arith_case",
+    "outer_04_corr_count_missing_coalesce",
+    "outer_05_anti_join_nullable_col",
+    "outer_06_corr_sum_zero_vs_null"
+  ],
+  "harness_paths": [
+    "evals/cegis-repair/run_eval.mjs",
+    "evals/cegis-repair/cases.json"
+  ],
+  "metrics": [
+    {
+      "id": "strict_repair",
+      "kind": "binary",
+      "label": "StrictRepair"
+    },
+    {
+      "id": "any_verified",
+      "kind": "binary",
+      "label": "AnyVerified"
+    },
+    {
+      "id": "round1_pass",
+      "kind": "binary",
+      "label": "Round1Pass"
+    },
+    {
+      "id": "distinct_sql",
+      "kind": "binary",
+      "label": "DistinctSQL"
+    }
+  ],
+  "perf_fields": [
+    {
+      "id": "cost_usd",
+      "label": "Cost",
+      "unit": "$"
+    },
+    {
+      "id": "latency_s",
+      "label": "Latency",
+      "unit": "s"
+    },
+    {
+      "id": "tool_calls",
+      "label": "Calls",
+      "unit": ""
+    },
+    {
+      "id": "out_tokens",
+      "label": "OutTok",
+      "unit": ""
+    }
+  ],
+  "harness_sha": "faaf350af5145959be9fc44233b2c1524ba75ae60a53c8f397590b0f3e92b647"
+}
