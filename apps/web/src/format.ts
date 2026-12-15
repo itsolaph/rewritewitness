@@ -1,0 +1,83 @@
+/**
+ * Presentation helpers. They only format values supplied by the live API.
+ */
+
+const numberFormatter = new Intl.NumberFormat('en-US');
+
+export function formatNumber(value: number): string {
+  return numberFormatter.format(value);
+}
+
+export function formatInteger(value: number): string {
+  return numberFormatter.format(Math.round(value));
+}
+
+export function formatMs(value: number): string {
+  if (value > 0 && value < 1) return value.toFixed(2);
+  return formatInteger(value);
+}
+
+/** Benchmark timings keep two decimals so sub-millisecond queries stay legible. */
+export function formatMsPrecise(value: number): string {
+  return value.toFixed(2);
+}
+
+export function divergenceCount(value: number): string {
+  return `${formatNumber(value)} ${value === 1 ? 'divergence' : 'divergences'}`;
+}
+
+export function formatTokensPerSecond(value: number): string {
+  return `${value.toFixed(1)} tok/s`;
+}
+
+export function formatUsd(value: number): string {
+  return `$${value.toFixed(6)}`;
+}
+
+export function formatSpeedup(value: number): string {
+  return `${value.toFixed(2)}x`;
+}
+
+export function humanizeCategory(category: string): string {
+  switch (category) {
+    case 'EQUIVALENT':
+      return 'Equivalent';
+    case 'NULL_THREE_VALUED_LOGIC':
+      return 'NULL three-valued logic';
+    case 'JOIN_FANOUT_DUPLICATION':
+      return 'Join fan-out duplication';
+    case 'EMPTY_GROUP_OR_LEFT_JOIN_DROP':
+      return 'Empty group or dropped left join';
+    case 'BAG_DUPLICATE_MISMATCH':
+      return 'Bag duplicate mismatch';
+    case 'AGGREGATE_NULL_MISMATCH':
+      return 'Aggregate NULL mismatch';
+    case 'ROW_VALUE_MISMATCH':
+      return 'Row value mismatch';
+    case 'SCHEMA_COLUMN_MISMATCH':
+      return 'Schema column mismatch';
+    case 'EXECUTION_ERROR':
+      return 'Execution error';
+    default:
+      return category
+        .toLowerCase()
+        .replace(/_/g, ' ')
+        .replace(/^./, (letter) => letter.toUpperCase());
+  }
+}
+
+export function humanizeStrategy(strategy: string): string {
+  const spaced = strategy.replace(/[_-]+/g, ' ').trim();
+  if (spaced.length === 0) return 'unspecified strategy';
+  return spaced.replace(/^./, (letter) => letter.toUpperCase());
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+export function basename(path: string): string {
+  const parts = path.split('/');
+  return parts[parts.length - 1] ?? path;
+}

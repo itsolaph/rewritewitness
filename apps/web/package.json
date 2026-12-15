@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "@rewritewitness/core": "*",
     "@rewritewitness/nexus": "*",
     "express": "^5.1.0",

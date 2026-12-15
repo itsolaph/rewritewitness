@@ -173,7 +173,11 @@ function resolveSqlitePath(body: Record<string, unknown>): string | undefined {
   if (body['useRealChinook'] === true) return CHINOOK_SQLITE;
   const raw = body['sqlitePath'];
   if (typeof raw !== 'string' || raw.length === 0) return undefined;
-  const resolved = isAbsolute(raw) ? raw : join(REPO_ROOT, raw);
+  const fixturesRoot = resolve(REPO_ROOT, 'fixtures');
+  const resolved = resolve(isAbsolute(raw) ? raw : join(REPO_ROOT, raw));
+  if (!resolved.startsWith(fixturesRoot + '/') && resolved !== CHINOOK_SQLITE) {
+    throw new ValidationError('sqlitePath must resolve inside the bundled fixtures/ directory.');
+  }
   if (!existsSync(resolved)) {
     throw new ValidationError(`sqlitePath does not exist: ${resolved}`);
   }
