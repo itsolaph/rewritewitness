@@ -2,7 +2,7 @@
 
 **Counterexample-guided SQL rewrite equivalence prover and repair engine — powered by in-process DuckDB and Fireworks Nexus (`Nexus Auto — Open weights only`).**
 
-- **Live Demo (24/7):** https://rewritewitness.62-171-148-149.sslip.io *(DuckDB verification & witness replay are unlimited; live Fireworks Nexus repair/optimize endpoints are rate-limited to protect shared buildathon quota.)*
+- **Live Demo (24/7):** https://rewritewitness.207-11-160-140.sslip.io *(DuckDB verification & witness replay are unlimited; live Fireworks Nexus repair/optimize endpoints are rate-limited to protect shared buildathon quota.)*
 - **Source Repository:** https://github.com/itsolaph/rewritewitness
 
 Developers and coding agents refactor and optimize SQL queries every day (`NOT EXISTS` → `NOT IN`, correlated subqueries → `JOIN`s, `LEFT JOIN` filter pushdown, `COUNT(*)` vs `COUNT(col)`). Broken rewrites routinely pass clean seed data in CI and silently corrupt revenue or analytics metrics in production.
